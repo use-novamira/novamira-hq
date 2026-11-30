@@ -28,11 +28,11 @@ const appIcon = await readFile(join(root, "scripts/macos/icon.png"));
 
 test("release metadata selects prerelease and stable desktop releases", async () => {
   const prerelease = await runMetadataIn(
-    { version: "1.0.0-beta1" },
-    "v1.0.0-beta1",
+    { version: "1.0.0-rc.1" },
+    "v1.0.0-rc.1",
   );
   assert.equal(prerelease.status, 0, prerelease.stderr);
-  assert.match(prerelease.stdout, /^version=1\.0\.0-beta1$/m);
+  assert.match(prerelease.stdout, /^version=1\.0\.0-rc\.1$/m);
   assert.doesNotMatch(prerelease.stdout, /dist_tag/);
   assert.match(prerelease.stdout, /^prerelease=true$/m);
 
@@ -40,6 +40,20 @@ test("release metadata selects prerelease and stable desktop releases", async ()
   assert.equal(stable.status, 0, stable.stderr);
   assert.doesNotMatch(stable.stdout, /dist_tag/);
   assert.match(stable.stdout, /^prerelease=false$/m);
+});
+
+test("release metadata refuses a prerelease counter glued to its label", async () => {
+  // `beta9` sorted above `beta11` in the update check, which then offered
+  // beta11 users an older build. Only a dotted numeric counter orders right.
+  for (const version of ["1.0.0-beta12", "1.0.0-rc1", "1.0.0-rc.1b"]) {
+    const result = await runMetadataIn({ version }, `v${version}`);
+    assert.notEqual(result.status, 0, version);
+    assert.match(result.stderr, /mixes letters and digits/, version);
+  }
+  for (const version of ["1.0.0-rc.1", "1.0.0-rc.10", "1.0.0-rc"]) {
+    const result = await runMetadataIn({ version }, `v${version}`);
+    assert.equal(result.status, 0, `${version}: ${result.stderr}`);
+  }
 });
 
 /** The actions a job uses, in order, each pinned to a full commit SHA. */

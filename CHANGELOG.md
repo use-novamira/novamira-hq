@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The update check no longer offers an older build as an update. Prerelease versions now number with a dot (`rc.1`), which orders correctly.
+
 ## 1.0.0-beta11 - 2026-11-25
 
 ### Changed
