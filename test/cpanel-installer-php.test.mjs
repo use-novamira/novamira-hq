@@ -575,8 +575,11 @@ test(
   "hostile entry names and symlink entries are refused before anything is extracted",
   { skip: !zipAvailable },
   async () => {
-    // libzip reports a NUL inside a name as a space, so a NUL entry is shown
-    // together with the traversal it would hide.
+    // What libzip makes of a NUL inside a name depends on its version: older
+    // ones report it as a space, so the traversal behind it is seen and
+    // refused; 1.12 ends the name at the NUL, so the entry is the harmless
+    // `novamira/a` and the traversal no longer exists. Both are safe, and the
+    // NUL case accepts either as long as nothing lands outside the plugin.
     for (const [label, entry, error] of [
       ["parent segment", { name: "novamira/../evil.php" }, "unsafe"],
       ["trailing parent", { name: "novamira/includes/.." }, "unsafe"],
@@ -595,7 +598,22 @@ test(
         entry,
       ]);
       await withBox(fresh(bytes), async (box) => {
-        assert.equal(harnessOutput(box.run()).active, false, label);
+        const { active } = harnessOutput(box.run());
+        for (const escaped of [
+          "evil.php",
+          `${SLUG}/evil.php`,
+          "plugins/evil.php",
+        ])
+          assert.equal(existsSync(join(box.content, escaped)), false, label);
+        if (label === "NUL" && active) {
+          assert.equal(
+            existsSync(join(box.content, "plugins/novamira/a")),
+            true,
+            label,
+          );
+          return;
+        }
+        assert.equal(active, false, label);
         assert.deepEqual(await box.status(), { ok: false, error }, label);
         assert.equal(
           existsSync(join(box.content, "plugins/novamira")),
@@ -607,7 +625,6 @@ test(
           false,
           label,
         );
-        assert.equal(existsSync(join(box.content, "evil.php")), false, label);
         assert.equal(existsSync(box.file), false, label);
       });
     }
