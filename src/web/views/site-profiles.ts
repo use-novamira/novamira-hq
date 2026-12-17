@@ -89,7 +89,7 @@ function renderProfileMenu(
   )}${ds.onSubmit(rename)}><input type="text"${attr(
     "aria-label",
     `New name for ${name}`,
-  )}${ds.bind(renameSignal)} pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64" required><button class="button tiny" type="submit"${attr(
+  )}${ds.bind(renameSignal)} pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{0,63}" maxlength="64" required><button class="button tiny" type="submit"${attr(
     "title",
     `novamira sites rename ${name} <new-name>`,
   )}>Save name</button></form></details><button class="button tiny quiet profile-menu-action" type="button"${attr(
@@ -297,5 +297,5 @@ export function renderConnectForm(
     "cliSites.url",
   )} placeholder="example.com" autocapitalize="off" spellcheck="false" required${disabled}${busyDisabled}><small class="field-help">The address of your site, such as example.com. https:// is added unless you type another scheme.</small></label><label><span>Custom name <small>(optional)</small></span><input type="text"${ds.bind(
     "cliSites.name",
-  )} placeholder="Defaults to the domain" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64"${disabled}${busyDisabled}><small class="field-help">Letters, digits, dots, underscores, and hyphens.</small></label></div><div class="button-row"><button class="button primary" type="submit"${disabled}${busyDisabled}><span${ds.classes({ hidden: busy })}>Connect</span><span class="ds-toggle"${ds.classes({ open: busy })}>Connecting…</span></button></div><p class="field-help ds-toggle"${ds.classes({ open: busy })} role="status">Waiting for authorization in your browser and saving the connection. Keep this page open.</p></form>`;
+  )} placeholder="Defaults to the domain" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{0,63}" maxlength="64"${disabled}${busyDisabled}><small class="field-help">Letters, digits, dots, underscores, and hyphens.</small></label></div><div class="button-row"><button class="button primary" type="submit"${disabled}${busyDisabled}><span${ds.classes({ hidden: busy })}>Connect</span><span class="ds-toggle"${ds.classes({ open: busy })}>Connecting…</span></button></div><p class="field-help ds-toggle"${ds.classes({ open: busy })} role="status">Waiting for authorization in your browser and saving the connection. Keep this page open.</p></form>`;
 }

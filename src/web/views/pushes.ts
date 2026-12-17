@@ -511,7 +511,7 @@ export function renderPushNewPage(
     "push-name",
   )} type="text"${ds.bind(
     "pushForm.name",
-  )} placeholder="staging-to-live" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" maxlength="64" autocomplete="off" required><small class="field-help">Suggested from the selected environments. Change it if you prefer a custom name.</small></label></div><div class="button-row"><button class="button primary" type="submit">Save push</button><a class="button secondary"${hrefAttr(
+  )} placeholder="staging-to-live" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{0,63}" maxlength="64" autocomplete="off" required><small class="field-help">Suggested from the selected environments. Change it if you prefer a custom name.</small></label></div><div class="button-row"><button class="button primary" type="submit">Save push</button><a class="button secondary"${hrefAttr(
     url("/push"),
   )}>Cancel</a></div></form></section>`;
 }
