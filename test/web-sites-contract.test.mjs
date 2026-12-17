@@ -1130,6 +1130,68 @@ test("12: a failing connect patches only the toast, with a fixed hint and no chi
     assert.ok(!recorder.body.includes(leak), leak);
 });
 
+test("12b: an unreachable local HTTPS site is told about its certificate, and no other site is", async () => {
+  const { unavailableHint } = await import("../dist/connection-state.js");
+  const { siteProfileRowView } = await import("../dist/web/views/types.js");
+  const generic = unavailableHint("site_unreachable");
+  for (const siteUrl of [
+    "https://mysite.local",
+    "https://shop.mysite.test/wordpress",
+    "https://site.localhost:8443",
+  ]) {
+    const hint = unavailableHint("site_unreachable", { siteUrl });
+    assert.match(hint, /certificate/, siteUrl);
+    assert.match(hint, /\.localhost/, siteUrl);
+    assert.notEqual(hint, generic, siteUrl);
+  }
+  for (const siteUrl of [
+    "https://example.com",
+    "http://mysite.local",
+    "https://mysite.local.example.com",
+    "not a url",
+    "",
+  ])
+    assert.equal(
+      unavailableHint("site_unreachable", { siteUrl }),
+      generic,
+      siteUrl,
+    );
+  // Only this reason has anything to say about a certificate.
+  assert.doesNotMatch(
+    unavailableHint("cli_timeout", { siteUrl: "https://mysite.local" }),
+    /certificate/,
+  );
+
+  // The manual connection, where the operator first meets it.
+  const { server } = await fixture({
+    connect: { kind: "failed", reason: "site_unreachable" },
+  });
+  const { recorder } = await sse(
+    server,
+    connectRequest("url=https%3A%2F%2Fmysite.local&profile=__all__"),
+  );
+  assert.match(recorder.find("toast").markup, /certificate/);
+
+  // And the row of a site that was connected before.
+  for (const state of ["unreachable", "unknown"]) {
+    const row = siteProfileRowView({
+      name: "local",
+      siteUrl: "https://mysite.local",
+      state,
+      ...(state === "unknown" ? { reason: "site_unreachable" } : {}),
+    });
+    assert.match(row.hint, /certificate/, state);
+  }
+  assert.equal(
+    siteProfileRowView({
+      name: "live",
+      siteUrl: "https://example.com",
+      state: "unreachable",
+    }).hint,
+    generic,
+  );
+});
+
 test("13: a malformed or insecure ?url= spawns nothing", async () => {
   for (const raw of [
     "",

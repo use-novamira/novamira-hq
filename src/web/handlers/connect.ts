@@ -139,6 +139,7 @@ export function createConnectHandler(context: RouteContext): RouteHandler {
             danger(
               unavailableHint(outcome.reason, {
                 setupAvailable: hostingProfile !== "" && envId !== "",
+                siteUrl: site.siteUrl,
               }),
             ),
           );

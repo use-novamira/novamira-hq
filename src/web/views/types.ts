@@ -437,9 +437,6 @@ export interface SiteProfileRowView {
   readonly reason?: UnavailableReason;
 }
 
-/** Why one row cannot say more than "Unknown". */
-const UNREACHABLE_HINT = unavailableHint("site_unreachable");
-
 export function siteProfileRowView(
   summary: SiteProfileSummary,
 ): SiteProfileRowView {
@@ -451,7 +448,7 @@ export function siteProfileRowView(
       siteUrl: summary.siteUrl,
       state: summary.state,
       ...expiresAt,
-      hint: UNREACHABLE_HINT,
+      hint: unavailableHint("site_unreachable", { siteUrl: summary.siteUrl }),
     };
   }
   if (summary.state === "unknown") {
@@ -464,7 +461,7 @@ export function siteProfileRowView(
       hint:
         summary.reason === undefined
           ? SITE_CLI_INSTALL_HINT
-          : unavailableHint(summary.reason),
+          : unavailableHint(summary.reason, { siteUrl: summary.siteUrl }),
     };
   }
   return {

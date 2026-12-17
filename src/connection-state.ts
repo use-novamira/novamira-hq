@@ -36,6 +36,8 @@
  * structural rather than a convention: there is no field for one.
  */
 
+import { isLocalDevelopmentHost } from "./local-host.js";
+
 /* -------------------------------------------------------------------------- */
 /* The state union                                                            */
 /* -------------------------------------------------------------------------- */
@@ -180,9 +182,29 @@ const UNAVAILABLE_HINTS: Readonly<Record<UnavailableReason, string>> = {
 const SETUP_AVAILABLE_INCOMPATIBLE_HINT =
   "The site is not ready for Novamira. Is Novamira installed and active? The plugin may be missing, inactive or incompatible, or required AI Abilities may be unavailable. Use Setup Novamira to install or update it, then reconnect.";
 
+/**
+ * For a local development site over HTTPS, "unreachable" very often means its
+ * certificate: those are self-signed, and HQ accepts only the one Local
+ * created for the site. The generic sentence asked about the plugin instead.
+ */
+const LOCAL_HTTPS_UNREACHABLE_HINT =
+  "The site could not be reached to confirm the connection. Check that the site is running and that Novamira is installed and active. Because the site uses HTTPS, Novamira HQ also has to accept its certificate: on a Mac it accepts the one Local created for the site. For another local tool, or if it still fails, connect the site with an http:// address ending in .localhost.";
+
+function isLocalHttpsSite(siteUrl: string | undefined): boolean {
+  if (siteUrl === undefined) return false;
+  try {
+    const url = new URL(siteUrl);
+    return url.protocol === "https:" && isLocalDevelopmentHost(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 export interface UnavailableHintOptions {
   /** True only where Setup Novamira is offered for this site. */
   readonly setupAvailable?: boolean;
+  /** The site the hint is about, where the caller knows it. */
+  readonly siteUrl?: string;
 }
 
 export function unavailableHint(
@@ -191,5 +213,7 @@ export function unavailableHint(
 ): string {
   if (reason === "site_incompatible" && options.setupAvailable === true)
     return SETUP_AVAILABLE_INCOMPATIBLE_HINT;
+  if (reason === "site_unreachable" && isLocalHttpsSite(options.siteUrl))
+    return LOCAL_HTTPS_UNREACHABLE_HINT;
   return UNAVAILABLE_HINTS[reason];
 }

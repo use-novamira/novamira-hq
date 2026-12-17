@@ -51,6 +51,14 @@ security boundaries are enforced by the focused contract tests in `test/`.
   The current bundled release is `@novamira/cli@1.4.0`; update the npm and Deno
   pins and integrity locks together. Only integration's child entry and desktop's
   site-CLI role may import the public `@novamira/cli/entry` export.
+- Never disable TLS verification or change the user's trust store. The one
+  other path is `src/integration/local-certificate.ts`, installed only in the
+  desktop site-CLI role on macOS: after Deno refuses a certificate authority
+  served as a site certificate, for an HTTPS local development name that
+  resolves only to loopback, the certificate presented must equal, byte for
+  byte, the one Local keeps for that site, and the request is written on that
+  same connection. Do not widen its conditions, read a private key, keep an
+  answer beyond the process, or pass `agent` to its request.
 - `src/skills/` is read-only and imports only Node builtins and `errors.js`.
   Desktop skill registration uses the isolated, pinned `skills@1.5.18` role
   through `src/agent-setup/`; its Deno-only dependency is an explicit exception

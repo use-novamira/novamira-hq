@@ -55,6 +55,49 @@ interface DashboardEnvelope {
   readonly error?: { readonly message?: unknown };
 }
 
+/**
+ * Let the site CLI reach a site created with Local over HTTPS. Deno refuses
+ * the form Local's certificates have; `local-certificate.ts` says exactly when
+ * another path is taken and why it is not a weaker check. The site CLI uses
+ * the global `fetch`, so it is wrapped before the CLI is loaded, in this role
+ * and no other.
+ */
+async function acceptLocalCertificates(): Promise<void> {
+  if (Deno.build.os !== "darwin") return;
+  const home = Deno.env.get("HOME");
+  if (home === undefined || home === "") return;
+  const specifier =
+    new URL("../dist/integration/local-certificate.js", import.meta.url).href;
+  const {
+    createLocalCertificateFetch,
+    localCertificatesDirectory,
+    localKeepsCertificate,
+    systemLookup,
+  } = (await import(specifier)) as {
+    createLocalCertificateFetch(options: {
+      fetch: typeof fetch;
+      platform: string;
+      lookup: (host: string) => Promise<readonly string[]>;
+      trusted: (certificate: Uint8Array, host: string) => Promise<boolean>;
+    }): typeof fetch;
+    localCertificatesDirectory(home: string): string;
+    localKeepsCertificate(
+      certificate: Uint8Array,
+      host: string,
+      directory: string,
+    ): Promise<boolean>;
+    systemLookup(host: string): Promise<readonly string[]>;
+  };
+  const directory = localCertificatesDirectory(home);
+  globalThis.fetch = createLocalCertificateFetch({
+    fetch: globalThis.fetch.bind(globalThis),
+    platform: "darwin",
+    lookup: systemLookup,
+    trusted: (certificate, host) =>
+      localKeepsCertificate(certificate, host, directory),
+  });
+}
+
 function siteCliLaunch() {
   return {
     command: Deno.execPath(),
@@ -82,6 +125,7 @@ if (isCommandLauncher) {
   const { registrar } = await import("./registrar.ts");
   await registrar(Deno.args.slice(1));
 } else if (Deno.args[0] === "--site-cli") {
+  await acceptLocalCertificates();
   const { main } = await import("@novamira/cli/entry");
   Deno.exit(
     await main(Deno.args.slice(1), undefined, undefined, {

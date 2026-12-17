@@ -32,6 +32,15 @@
 - The name fields for a site, a manually added site and a saved push check the
   name as you type again. Browsers had stopped applying the rule, so a name
   that is not allowed was refused only after submitting.
+- On macOS, the desktop app connects to a site created with Local over HTTPS.
+  It used to answer that the site could not be reached, whether or not Trust
+  had been pressed in Local. HQ accepts only the exact certificate Local
+  created for that site, and only for a local name (`.local`, `.test`,
+  `.localhost`) that points to this computer. Nothing has to be trusted by
+  hand.
+- When a local HTTPS site cannot be reached, the message now mentions the
+  site's certificate and the `http://` address ending in `.localhost` as
+  another way to connect it, where it used to ask only about the plugin.
 
 ## 1.0.0-rc.1 - 2026-12-08
 
