@@ -89,11 +89,13 @@ import type {
 import {
   childFailure,
   interpretChildOutcome,
+  sharedStatusCheck,
   type ChildResult,
+  type StatusChecks,
 } from "./classify.js";
 import { createConnectAction } from "./connect.js";
 import { normalizeOrigins, originOf } from "./origin.js";
-import { runPool } from "./pool.js";
+import { createInFlight, runPool } from "./pool.js";
 import {
   createSiteProfileService,
   type SiteProfileService,
@@ -284,6 +286,10 @@ export function createSiteCliIntegration(
     maxStderrBytes,
   });
 
+  // One map for both readers below: the site-profile panel and the connection
+  // cells ask the same sites the same question, often for the same page.
+  const statusChecks: StatusChecks = createInFlight();
+
   // Composed for the same reason `connect` is: `profiles.ts` owns the argv, the
   // budgets and the boundary-rule reasoning for the three management commands,
   // and it shares this integration's spawn seam, resolver and environment.
@@ -300,6 +306,7 @@ export function createSiteCliIntegration(
     concurrency,
     maxStdoutBytes,
     maxStderrBytes,
+    statusChecks,
   });
 
   return {
@@ -406,7 +413,9 @@ export function createSiteCliIntegration(
         // Only the verdict is used here: `expiresAt` is the site-profile
         // panel's business, and a connection cell has nowhere to render it.
         const { verdict } = verdictFor(
-          await run(authStatusArgs(perChildTimeoutMs, name)),
+          await sharedStatusCheck(statusChecks, name, signal, () =>
+            run(authStatusArgs(perChildTimeoutMs, name)),
+          ),
         );
         verdicts.set(name, verdict);
       });

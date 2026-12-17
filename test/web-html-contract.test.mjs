@@ -911,14 +911,18 @@ test("25b: a @get's include scope never names token, and never a secret", async 
   // (`ot(t) ? Y.body = F : U.set("datastar", F)` in static/datastar.js), so
   // anything in a @get's scope lands in a URL. The token travels in the header
   // on both verbs, so it must not be in the scope of the one that leaks it.
+  // `openWhenHidden: true` on every @get: the vendored client otherwise aborts
+  // a request under way when the window is hidden and sends it again when the
+  // window is shown (`de` in static/datastar.js), and each copy would start
+  // the page's work over.
   assert.equal(
     renderExpr(get(url("/_dashboard/sites"), { include: ["sites"] })),
-    '@get("/_dashboard/sites", {headers: {"X-Novamira-Dashboard-Token": $token}, filterSignals: {include: /^(sites)(\\.|$)/}})',
+    '@get("/_dashboard/sites", {headers: {"X-Novamira-Dashboard-Token": $token}, filterSignals: {include: /^(sites)(\\.|$)/}, openWhenHidden: true})',
   );
   // Empty include: still a scope, and one that matches no signal at all.
   assert.equal(
     renderExpr(get(url("/x"), { include: [] })),
-    '@get("/x", {headers: {"X-Novamira-Dashboard-Token": $token}, filterSignals: {include: /(?!)/}})',
+    '@get("/x", {headers: {"X-Novamira-Dashboard-Token": $token}, filterSignals: {include: /(?!)/}, openWhenHidden: true})',
   );
   for (const include of [
     ["token"],

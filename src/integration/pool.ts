@@ -38,3 +38,41 @@ export async function runPool<T>(
   };
   await Promise.all(Array.from({ length: width }, lane));
 }
+
+/** What {@link ShareInFlight} answered, and whether another caller started it. */
+export interface Shared<T> {
+  readonly value: T;
+  readonly joined: boolean;
+}
+
+/** Run `start` for `key`, or wait for the run of that key already under way. */
+export type ShareInFlight<T> = (
+  key: string,
+  start: () => Promise<T>,
+) => Promise<Shared<T>>;
+
+/**
+ * Share work that is under way, by key.
+ *
+ * The bound above limits how many sites one refresh reaches at once; this
+ * limits how many refreshes reach one site at once, to one. A page that is
+ * reloaded, opened in a second window or re-sent by the browser asks the same
+ * question again while the first answer is still on its way, and a slow site is
+ * exactly the one where that happens: each copy used to be a new authenticated
+ * round trip to a site that was already struggling with the previous one.
+ *
+ * Nothing is kept once the work settles. This is not a cache: the next caller
+ * starts the work again.
+ */
+export function createInFlight<T>(): ShareInFlight<T> {
+  const inFlight = new Map<string, Promise<T>>();
+  return async (key, start) => {
+    const existing = inFlight.get(key);
+    if (existing !== undefined) return { value: await existing, joined: true };
+    const started = start().finally(() => {
+      inFlight.delete(key);
+    });
+    inFlight.set(key, started);
+    return { value: await started, joined: false };
+  };
+}

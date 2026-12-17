@@ -1688,3 +1688,90 @@ test("a name the CLI's grammar refuses never reaches an argv array", async () =>
     assert.deepEqual(await integration.logoutProfile(name), { kind: "done" });
   }
 });
+
+/* -------------------------------------------------------------------------- */
+/* One round trip to a site at a time                                         */
+/* -------------------------------------------------------------------------- */
+
+test("site checks asked for at once share one auth status per profile, and nothing is remembered", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { integration, calls } = harness(async (invocation) => {
+    if (isSitesList(invocation)) return exited(success([PROFILE]));
+    await gate;
+    return exited(success(AUTH_OK));
+  });
+  // A page reloaded, or re-sent by the browser, while the site is still
+  // answering the first check: the same question, asked again.
+  const pending = [
+    integration.listProfiles(),
+    integration.listProfiles(),
+    integration.connectionStates([QUERY]),
+  ];
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(
+    calls.filter(isAuthStatus).length,
+    1,
+    "one round trip to the site, whoever asked",
+  );
+  release();
+  const [first, second, states] = await Promise.all(pending);
+  assert.equal(first.profiles[0].state, "connected");
+  assert.equal(second.profiles[0].state, "connected");
+  assert.deepEqual(states.byKey.get(QUERY.key), {
+    state: "connected",
+    profiles: ["prod"],
+  });
+  // Sharing is for checks under way, not a cache: the next one asks the site.
+  await integration.listProfiles();
+  assert.equal(calls.filter(isAuthStatus).length, 2);
+});
+
+test("checks of different profiles are never shared", async () => {
+  const staging = {
+    name: "staging",
+    siteUrl: "https://staging.example.com",
+    origin: "https://staging.example.com",
+  };
+  const { integration, calls } = harness((invocation) =>
+    isSitesList(invocation)
+      ? exited(success([PROFILE, staging]))
+      : exited(success({ ...AUTH_OK, site: siteOf(invocation) })),
+  );
+  await Promise.all([integration.listProfiles(), integration.listProfiles()]);
+  assert.deepEqual(
+    [...new Set(calls.filter(isAuthStatus).map(siteOf))].sort(),
+    ["prod", "staging"],
+  );
+});
+
+test("a shared check that ended on the other caller's deadline is run again for a caller with time left", async () => {
+  let lists = 0;
+  let statuses = 0;
+  const { integration } = harness(
+    async (invocation) => {
+      if (isSitesList(invocation)) {
+        lists += 1;
+        // The first caller reaches the site late, close to its own deadline.
+        if (lists === 1)
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        return exited(success([PROFILE]));
+      }
+      statuses += 1;
+      if (statuses > 1) return exited(success(AUTH_OK));
+      await new Promise((resolve) =>
+        invocation.signal.addEventListener("abort", resolve, { once: true }),
+      );
+      return stopped("aborted");
+    },
+    { tuning: { overallDeadlineMs: 250 } },
+  );
+  const early = integration.listProfiles();
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  const late = integration.listProfiles();
+  assert.equal((await early).profiles[0].reason, "deadline_exceeded");
+  assert.equal((await late).profiles[0].state, "connected");
+  assert.equal(statuses, 2);
+});

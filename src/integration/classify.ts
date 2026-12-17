@@ -26,6 +26,7 @@
  */
 
 import type { UnavailableReason } from "../connection-state.js";
+import type { ShareInFlight } from "./pool.js";
 import { parseEnvelope } from "./site-cli.js";
 import type { ChildOutcome, ChildOutcomeKind } from "./spawn.js";
 
@@ -83,6 +84,32 @@ export type ChildResult =
 
 export function childFailure(reason: UnavailableReason): ChildResult {
   return { kind: "failure", reason };
+}
+
+/** The `auth status` checks under way, by site-CLI profile name. */
+export type StatusChecks = ShareInFlight<ChildResult>;
+
+/**
+ * One `auth status` for `profile`, joined to a check of that profile already
+ * under way instead of starting a second round trip to the same site.
+ *
+ * A joined check ran under the deadline of the caller that started it. When it
+ * ended on that deadline and this caller still has time, the answer says
+ * nothing about the site, so the check is made again under this caller's own.
+ */
+export async function sharedStatusCheck(
+  checks: StatusChecks,
+  profile: string,
+  signal: AbortSignal,
+  start: () => Promise<ChildResult>,
+): Promise<ChildResult> {
+  for (;;) {
+    if (signal.aborted) return childFailure("deadline_exceeded");
+    const { value, joined } = await checks(profile, start);
+    const cutShort =
+      value.kind === "failure" && value.reason === "deadline_exceeded";
+    if (!joined || !cutShort) return value;
+  }
 }
 
 /** Turn a raw {@link ChildOutcome} into the three-way answer above. */

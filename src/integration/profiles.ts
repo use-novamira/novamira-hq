@@ -63,9 +63,13 @@ import {
   type SiteProfileState,
   type SiteProfileSummary,
 } from "../site-profiles.js";
-import { childFailure, interpretChildOutcome } from "./classify.js";
-import type { ChildResult } from "./classify.js";
-import { runPool } from "./pool.js";
+import {
+  childFailure,
+  interpretChildOutcome,
+  sharedStatusCheck,
+} from "./classify.js";
+import type { ChildResult, StatusChecks } from "./classify.js";
+import { createInFlight, runPool } from "./pool.js";
 import type { ResolveSiteCli, SiteCliResolution } from "./resolve.js";
 import {
   authLogoutArgs,
@@ -111,6 +115,11 @@ export interface SiteProfileServiceOptions {
   readonly concurrency?: number;
   readonly maxStdoutBytes?: number;
   readonly maxStderrBytes?: number;
+  /**
+   * The `auth status` checks under way. Passed in when another service asks
+   * the same sites the same question, so the two share one round trip.
+   */
+  readonly statusChecks?: StatusChecks;
 }
 
 export interface SiteProfileService {
@@ -184,6 +193,7 @@ export function createSiteProfileService(
   const concurrency = options.concurrency ?? 4;
   const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES;
   const maxStderrBytes = options.maxStderrBytes ?? DEFAULT_MAX_STDERR_BYTES;
+  const statusChecks: StatusChecks = options.statusChecks ?? createInFlight();
 
   /** Resolve the executable, or say which way resolution failed. */
   const resolveCli = async (): Promise<
@@ -301,11 +311,17 @@ export function createSiteProfileService(
       // refreshes is a panel whose buttons move under the cursor.
       const summaries = new Map<string, SiteProfileSummary>();
       await runPool(listing, concurrency, async (profile) => {
-        const status = await spawnOnce(
-          cli,
-          authStatusArgs(perChildTimeoutMs, profile.name),
-          perChildTimeoutMs,
+        const status = await sharedStatusCheck(
+          statusChecks,
+          profile.name,
           signal,
+          () =>
+            spawnOnce(
+              cli,
+              authStatusArgs(perChildTimeoutMs, profile.name),
+              perChildTimeoutMs,
+              signal,
+            ),
         );
         summaries.set(profile.name, {
           name: profile.name,

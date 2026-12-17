@@ -16,6 +16,12 @@
   message that says so and points to the WHM account type. HQ used to answer
   only that cPanel rejected the username and API token; that message now also
   says a token created in WHM works only with a WHM hosting account.
+- The dashboard asks a connected site about its connection once at a time.
+  Switching to another window and back while the Sites page was still loading
+  used to send the same check again on every return, and reloading the page
+  did the same, so a site that answers slowly received several checks at once.
+  The page now waits for the check it started, and HQ joins a check of the
+  same site that is already under way instead of starting another.
 
 ## 1.0.0-rc.1 - 2026-12-08
 

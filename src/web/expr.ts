@@ -363,8 +363,16 @@ function requestExpr(
       ? ["token" as SignalPath, ...options.include]
       : options.include;
   const address = renderExpr(jsString(renderUrl(target)));
+  // Datastar keeps a `@post` open when the window is hidden, and by default
+  // aborts a `@get` under way and sends it again when the window is shown.
+  // The server never hears the abort, so each copy started the page's work
+  // over while the earlier copies were still running: a Sites page that was
+  // waiting on a slow site reached that site once more for every switch away
+  // and back. A `@get` is therefore kept open too. It is bounded by the
+  // server's own deadlines, not by the window being in view.
+  const hidden = action === "@get" ? ", openWhenHidden: true" : "";
   return makeExpr(
-    `${action}(${address}, {headers: {"${DASHBOARD_TOKEN_HEADER}": $token}, filterSignals: {include: ${includeScope(paths)}}})`,
+    `${action}(${address}, {headers: {"${DASHBOARD_TOKEN_HEADER}": $token}, filterSignals: {include: ${includeScope(paths)}}${hidden}})`,
   );
 }
 
@@ -408,17 +416,16 @@ function refuseLeakyScope(options: PostOptions): void {
  *
  * - `openWhenHidden: true` — the browser must keep the stream open when the tab
  *   is backgrounded, because a setup run takes minutes and an operator switching
- *   tabs would otherwise see the progress list freeze;
+ *   tabs would otherwise see the progress list freeze. Every {@link get} carries
+ *   it too, for the reason given in `requestExpr`;
  * - `requestCancellation: "disabled"` — Datastar's default cancels an in-flight
  *   request when the same element fires again, which for a `data-init` stream on
  *   a re-patched element would kill the stream it just started.
  *
- * They belong to that one use and nowhere else, so this is a separate
- * constructor rather than two more options on {@link get}: a page-level `@get`
- * that quietly acquired `openWhenHidden` would hold a provider-hitting request
- * open on a hidden tab. It inherits `get`'s two refusals — never `token`, never
- * the provider form — because it is still a GET and its signals still land in
- * the query string.
+ * The second belongs to this one use and nowhere else, so this is a separate
+ * constructor rather than one more option on {@link get}. It inherits `get`'s
+ * two refusals — never `token`, never the provider form — because it is still a
+ * GET and its signals still land in the query string.
  */
 export function getStream(target: Url, options: PostOptions): Expr {
   refuseLeakyScope(options);
