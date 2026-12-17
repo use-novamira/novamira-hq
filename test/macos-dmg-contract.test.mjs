@@ -69,16 +69,19 @@ test("Apple ticket checks and hdiutil steps are retried before a release fails",
   const dmg = await source("scripts/macos-dmg.sh");
   for (const step of [
     "retry create_image",
-    "retry hdiutil attach",
-    'retry hdiutil detach -quiet "$work/mount"',
+    "retry attach_image",
+    "retry detach_image",
     "retry convert_image",
     'retry hdiutil verify "$output"',
   ])
     assert.ok(dmg.includes(step), step);
   assert.match(dmg, /create_image\(\) \{\n  rm -f "\$work\/writable\.dmg"/);
+  // The image is detached by device node, forced when it stays busy, and an
+  // image that is already gone counts as detached instead of failing.
   assert.match(
     dmg,
-    /\|\|\n  \{ sync; hdiutil detach -quiet -force "\$work\/mount"; \}/,
+    /detach_image\(\) \{\n  \[ -e "\$device" \] \|\| return 0\n  hdiutil detach "\$device" && return 0\n  sync\n  hdiutil detach -force "\$device" && return 0\n  \[ ! -e "\$device" \]\n\}/,
   );
+  assert.doesNotMatch(dmg, /hdiutil detach[^\n]*-quiet/);
   assert.match(dmg, /convert_image\(\) \{\n  rm -f "\$output"/);
 });

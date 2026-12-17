@@ -13,9 +13,11 @@ output=$2
 [ ! -e "$output" ] || { printf 'Refusing to overwrite %s\n' "$output" >&2; exit 1; }
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/novamira-dmg.XXXXXX")
-mounted=
+device=
 cleanup() {
-  if [ -n "$mounted" ]; then hdiutil detach "$work/mount" -force >/dev/null 2>&1 || true; fi
+  if [ -n "$device" ] && [ -e "$device" ]; then
+    hdiutil detach -force "$device" >/dev/null 2>&1 || true
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -36,6 +38,27 @@ create_image() {
   hdiutil create -quiet -fs HFS+ -format UDRW -volname "Novamira HQ" \
     -srcfolder "$work/source" "$work/writable.dmg"
 }
+# The image is addressed by its device node from here on. A mount point says
+# nothing once the volume is gone, while the node exists exactly as long as
+# the image is attached.
+attach_image() {
+  device=$(hdiutil attach -nobrowse -noautoopen -mountpoint "$work/mount" \
+    "$work/writable.dmg" | awk 'NR == 1 { print $1 }')
+  [ -b "$device" ]
+}
+# Detaching is done when the device is gone, whoever removed it: a detach of
+# an image that is no longer attached fails, forced or not, and repeating it
+# never succeeds. Finder or Spotlight can also keep the image busy after the
+# layout has been written and synced; a forced detach then follows, and the
+# converted image is verified, signed and notarized afterwards. hdiutil's own
+# message is left visible so a failed release says which case it was.
+detach_image() {
+  [ -e "$device" ] || return 0
+  hdiutil detach "$device" && return 0
+  sync
+  hdiutil detach -force "$device" && return 0
+  [ ! -e "$device" ]
+}
 convert_image() {
   rm -f "$output"
   hdiutil convert -quiet "$work/writable.dmg" -format UDZO -imagekey zlib-level=9 -o "$output"
@@ -45,16 +68,11 @@ ditto "$app" "$work/source/Novamira HQ.app"
 ln -s /Applications "$work/source/Applications"
 swift "$root/scripts/macos/dmg-background.swift" "$work/source/.background/install.png"
 retry create_image
-retry hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$work/mount" "$work/writable.dmg"
-mounted=yes
+retry attach_image
 # Finder writes .DS_Store in the image, not inside the signed application.
 osascript "$root/scripts/macos/dmg-layout.applescript" "$work/mount"
 sync
-# Finder or Spotlight can keep the image busy after the layout has been
-# written and synced. A forced detach is then the last resort; the converted
-# image is verified, signed and notarized afterwards.
-retry hdiutil detach -quiet "$work/mount" ||
-  { sync; hdiutil detach -quiet -force "$work/mount"; }
-mounted=
+retry detach_image
+device=
 retry convert_image
 retry hdiutil verify "$output"
