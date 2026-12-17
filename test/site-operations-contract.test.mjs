@@ -211,3 +211,80 @@ test("upload token exemption never exposes nested objects or failed results", as
     (error) => !error.message.includes("private-value"),
   );
 });
+
+test("a stopped CLI says why it stopped, and whether the operation can have run", async () => {
+  const run = {
+    kind: "run",
+    site: "example",
+    ability: "test",
+    input: {},
+    approveDestructive: false,
+  };
+  const messages = new Map();
+  for (const kind of [
+    "timed_out",
+    "aborted",
+    "truncated",
+    "not_found",
+    "spawn_failed",
+  ]) {
+    const { service } = fixture({
+      kind,
+      code: null,
+      stdout: "secret",
+      stderr: "secret",
+    });
+    await assert.rejects(service.execute(run), (error) => {
+      assert.equal(error.code, "provider_error");
+      assert.equal(error.retryable, false);
+      assert.doesNotMatch(error.message, /secret/);
+      messages.set(kind, error.message);
+      return true;
+    });
+  }
+  assert.match(messages.get("timed_out"), /35 seconds/);
+  assert.match(messages.get("aborted"), /35 seconds/);
+  assert.match(messages.get("truncated"), /larger than/);
+  assert.match(messages.get("not_found"), /could not find/);
+  assert.match(messages.get("spawn_failed"), /could not start/);
+  // A CLI that was stopped may have reached the site first.
+  for (const kind of ["timed_out", "aborted", "truncated"])
+    assert.match(messages.get(kind), /may have executed/, kind);
+  // A CLI that never started cannot have changed anything.
+  for (const kind of ["not_found", "spawn_failed"])
+    assert.match(messages.get(kind), /Nothing was sent to the site/, kind);
+  for (const kind of ["not_found", "spawn_failed"])
+    assert.doesNotMatch(messages.get(kind), /may have executed/, kind);
+});
+
+test("diagnostic output past its limit is dropped and the answer is kept", async () => {
+  const result = await nodeSpawnChild({
+    command: process.execPath,
+    args: [
+      "-e",
+      'process.stderr.write("w".repeat(65536), () => process.stdout.write(\'{"ok":true}\'))',
+    ],
+    env: process.env,
+    timeoutMs: 5000,
+    maxStdoutBytes: 1024,
+    maxStderrBytes: 1024,
+    signal: AbortSignal.timeout(6000),
+  });
+  assert.equal(result.kind, "exited");
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, '{"ok":true}');
+  assert.ok(Buffer.byteLength(result.stderr) <= 1024, "bounded");
+});
+
+test("an answer past its limit still stops the CLI", async () => {
+  const result = await nodeSpawnChild({
+    command: process.execPath,
+    args: ["-e", 'process.stdout.write("x".repeat(65536))'],
+    env: process.env,
+    timeoutMs: 5000,
+    maxStdoutBytes: 1024,
+    maxStderrBytes: 1024,
+    signal: AbortSignal.timeout(6000),
+  });
+  assert.equal(result.kind, "truncated");
+});

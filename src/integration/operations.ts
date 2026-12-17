@@ -7,7 +7,48 @@ import { isSiteProfileName } from "../site-profiles.js";
 import { type ResolveSiteCli } from "./resolve.js";
 import { parseEnvelope, parseSitesList, siteCliChildEnv } from "./site-cli.js";
 import { siteOperationArgs } from "./site-cli.js";
-import { type SpawnChild } from "./spawn.js";
+import { type ChildOutcomeKind, type SpawnChild } from "./spawn.js";
+
+/** One site operation's budget: the child timer and the signal agree on it. */
+const OPERATION_TIMEOUT_MS = 35_000;
+const MAX_RESULT_BYTES = 1_048_576;
+
+const NOT_STARTED =
+  " Nothing was sent to the site. Repair or update Novamira HQ.";
+
+/**
+ * Why a child that did not exit on its own was stopped, in words an operator
+ * can act on. One sentence for all five used to leave a slow site, an oversized
+ * result and a CLI that never started looking the same. `started` says whether
+ * the child can have reached the site before it stopped.
+ */
+const STOPPED: Readonly<
+  Record<
+    Exclude<ChildOutcomeKind, "exited">,
+    { readonly message: string; readonly started: boolean }
+  >
+> = {
+  timed_out: {
+    message: `Novamira CLI was stopped after ${String(OPERATION_TIMEOUT_MS / 1000)} seconds without a complete result. The site may be slow or unreachable.`,
+    started: true,
+  },
+  aborted: {
+    message: `Novamira CLI was stopped after ${String(OPERATION_TIMEOUT_MS / 1000)} seconds without a complete result. The site may be slow or unreachable.`,
+    started: true,
+  },
+  truncated: {
+    message: `Novamira CLI returned a result larger than the ${String(MAX_RESULT_BYTES / 1_048_576)} MB Novamira HQ accepts for one operation, so it was discarded.`,
+    started: true,
+  },
+  not_found: {
+    message: `Novamira HQ could not find its bundled site CLI.${NOT_STARTED}`,
+    started: false,
+  },
+  spawn_failed: {
+    message: `Novamira HQ could not start its bundled site CLI.${NOT_STARTED}`,
+    started: false,
+  },
+};
 
 export type SiteOperation =
   | { readonly kind: "list" }
@@ -77,14 +118,15 @@ export function createSiteOperations(options: {
         command: resolved.command,
         args: [...resolved.prefixArgs, ...siteOperationArgs(operation)],
         env: siteCliChildEnv(options.environment),
-        timeoutMs: 35000,
-        maxStdoutBytes: 1048576,
+        timeoutMs: OPERATION_TIMEOUT_MS,
+        maxStdoutBytes: MAX_RESULT_BYTES,
         maxStderrBytes: 32768,
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(OPERATION_TIMEOUT_MS),
         ...(input === undefined ? {} : { input }),
       });
-      const uncertain = operation.kind === "run";
-      const fail = (message: string): never => {
+      const fail = (message: string, started = true): never => {
+        // Only a mutation that can have reached the site is left in doubt.
+        const uncertain = started && operation.kind === "run";
         throw new CliError(
           "provider_error",
           message +
@@ -94,8 +136,10 @@ export function createSiteOperations(options: {
           { retryable: false },
         );
       };
-      if (outcome.kind !== "exited")
-        return fail("Novamira CLI did not return a complete result.");
+      if (outcome.kind !== "exited") {
+        const stopped = STOPPED[outcome.kind];
+        return fail(stopped.message, stopped.started);
+      }
       const envelope = parseEnvelope(outcome.stdout);
       if (envelope.ok === "malformed")
         return fail("Novamira CLI returned an invalid response.");

@@ -39,8 +39,9 @@
  *   WordPress operations uses a pipe that is closed after writing. Every invocation passes `--json`, which guarantees the
  *   child never prompts; an inherited stdin could otherwise let a child block on
  *   a terminal the dashboard does not own.
- * - Bounded output. stdout and stderr are capped and the child is killed on
- *   overflow, so a runaway child cannot grow the dashboard's heap.
+ * - Bounded output. stdout is capped and the child is killed on overflow;
+ *   stderr is capped and the rest is dropped while the child goes on. Either
+ *   way a runaway child cannot grow the dashboard's heap.
  * - Bounded time, twice: a per-child timer and a shared {@link AbortSignal} that
  *   carries the whole refresh's deadline.
  * - Killing a child owns its whole process tree. The child starts as a POSIX
@@ -271,9 +272,13 @@ export const nodeSpawnChild: SpawnChild = (invocation) =>
     }
     if (child.stderr !== null) {
       child.stderr.on("data", (chunk: Buffer) => {
+        // Past the limit the rest is read and dropped, and the child goes on:
+        // warnings are not the answer, and a child that has already written a
+        // complete one must not be reported as failed for being talkative.
+        // The pipe is still drained, so the child never blocks on it, and the
+        // timeout still bounds a child that only ever writes here.
         stderrBytes += chunk.byteLength;
         if (stderrBytes <= invocation.maxStderrBytes) stderrChunks.push(chunk);
-        else terminate("truncated");
       });
       child.stderr.on("error", () => undefined);
     }

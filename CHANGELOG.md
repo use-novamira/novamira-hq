@@ -22,6 +22,16 @@
   did the same, so a site that answers slowly received several checks at once.
   The page now waits for the check it started, and HQ joins a check of the
   same site that is already under way instead of starting another.
+- A site operation that could not finish now says why: the site did not
+  answer within 35 seconds, the result was larger than HQ accepts, or HQ could
+  not find or start its bundled site CLI. All of these used to end with
+  "Novamira CLI did not return a complete result." When the CLI never started,
+  the message also says that nothing was sent to the site.
+- A site operation is no longer discarded when the site CLI prints many
+  warnings next to a complete result.
+- The name fields for a site, a manually added site and a saved push check the
+  name as you type again. Browsers had stopped applying the rule, so a name
+  that is not allowed was refused only after submitting.
 
 ## 1.0.0-rc.1 - 2026-12-08
 

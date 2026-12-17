@@ -1065,7 +1065,7 @@ test("an abort settles even when a descendant retains the output pipes", async (
   );
 });
 
-test("output over the cap truncates, and the captured string stays under it", async () => {
+test("an answer over the cap truncates, diagnostics over theirs are dropped, and both captured strings stay under it", async () => {
   const overflowing = await runNode(
     "process.stdout.write('x'.repeat(400000));",
     { maxStdoutBytes: 1024 },
@@ -1080,7 +1080,10 @@ test("output over the cap truncates, and the captured string stays under it", as
   const noisy = await runNode("process.stderr.write('e'.repeat(400000));", {
     maxStderrBytes: 512,
   });
-  assert.equal(noisy.kind, "truncated");
+  // Diagnostic output is not the answer: past its cap it is dropped, and the
+  // child is left to finish.
+  assert.equal(noisy.kind, "exited");
+  assert.equal(noisy.code, 0);
   assert.ok(noisy.stderr.length <= 512);
 });
 
