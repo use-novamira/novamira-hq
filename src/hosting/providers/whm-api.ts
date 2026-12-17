@@ -8,6 +8,8 @@ import { asRecord } from "../../json.js";
 import type { ProviderClientContext } from "../factory.js";
 import type { HttpBody, HttpClient } from "../http-client.js";
 import {
+  api2Query,
+  api2ResultData,
   type CpanelApi,
   CPANEL_USERNAME,
   certificateFailure,
@@ -83,6 +85,8 @@ export interface WhmRequestInit {
   readonly method?: "GET" | "POST" | "PUT";
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: HttpBody;
+  /** `false` keeps a GET that changes something from being sent twice. */
+  readonly idempotent?: boolean;
   readonly signal?: AbortSignal | undefined;
   readonly timeoutMs?: number;
 }
@@ -201,6 +205,9 @@ export function createWhmApi(context: ProviderClientContext): WhmApi {
         method: init.method ?? "GET",
         ...(init.headers === undefined ? {} : { headers: init.headers }),
         ...(init.body === undefined ? {} : { body: init.body }),
+        ...(init.idempotent === undefined
+          ? {}
+          : { idempotent: init.idempotent }),
         ...limits(init.signal, init.timeoutMs),
       });
     },
@@ -439,6 +446,22 @@ export function createAccountApi(
         rethrowAccountError(error);
       }
       return uapiEnvelopeData(asRecord(data)?.uapi, module, fn);
+    },
+    async api2(module, fn, params = {}, callOptions = {}) {
+      // WHM's `cpanel` function, the documented way to reach API 2 from WHM.
+      // It takes API 2's own parameter names, not WHM API 1's, and answers
+      // with API 2's result, so it goes out as a plain request.
+      const query = new URLSearchParams(api2Query(user, module, fn, params));
+      const value = await whmGuarded(() =>
+        whm.request(`/json-api/cpanel?${query.toString()}`, {
+          idempotent: false,
+          signal: callOptions.signal,
+          ...(callOptions.timeoutMs === undefined
+            ? {}
+            : { timeoutMs: callOptions.timeoutMs }),
+        }),
+      );
+      return api2ResultData(value, module, fn);
     },
     async uapiMultipart(module, fn, body, callOptions = {}) {
       // After `close()` nothing may open a new session that no one would close.

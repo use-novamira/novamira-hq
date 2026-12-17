@@ -573,6 +573,11 @@ function bareWhm(options = {}) {
       uapi: { status: 0, errors: [message], messages: null, data: null },
     });
   const fileman = (fn, params) => {
+    // cPanel older than 136 has neither function in UAPI's Fileman.
+    if (options.legacy && (fn === "rename_file" || fn === "delete_file"))
+      return fail(
+        `The system could not find the function “${fn}” in the module “Fileman”.`,
+      );
     switch (fn) {
       case "list_files":
         return proxy(list(params.get("dir"), params.get("types") ?? "file"));
@@ -638,6 +643,63 @@ function bareWhm(options = {}) {
         query_feature: "wp-toolkit",
       }),
     [`GET ${base}/json-api/uapi_cpanel`]: (url) => uapi(url.searchParams),
+    // API 2 through WHM's `cpanel` function: API 2's own parameter names and
+    // API 2's own answer, with no WHM API 1 envelope around it.
+    [`GET ${base}/json-api/cpanel`]: (url) => {
+      const query = url.searchParams;
+      assert.equal(query.get("cpanel_jsonapi_user"), "wptest");
+      assert.equal(query.get("cpanel_jsonapi_apiversion"), "2");
+      assert.equal(query.get("cpanel_jsonapi_module"), "Fileman");
+      if (options.api2) return options.api2(url);
+      const func = query.get("cpanel_jsonapi_func");
+      const api2 = (data, error) => [
+        200,
+        {
+          cpanelresult: {
+            apiversion: 2,
+            module: "Fileman",
+            func,
+            data,
+            event: { result: 1 },
+            ...(error === undefined ? {} : { error }),
+          },
+        },
+      ];
+      if (func === "getdiskinfo") return api2([{ spaceused: "1" }]);
+      assert.equal(func, "fileop");
+      assert.equal(query.get("doubledecode"), "0");
+      const op = query.get("op");
+      const source = query.get("sourcefiles");
+      const destination = query.get("destfiles");
+      const hit = [...files.keys()].filter(
+        (p) => p === source || p.startsWith(`${source}/`),
+      );
+      const missing = () =>
+        api2(
+          [{ src: source, result: 0, err: "No such file or directory" }],
+          "No such file or directory",
+        );
+      if (op === "rename") {
+        // As measured on cPanel 134: the destination is resolved against the
+        // source's own directory, so only a bare name stays in it.
+        const directory = source.slice(0, source.lastIndexOf("/"));
+        const target = `${directory}/${destination}`;
+        const into = target.slice(0, target.lastIndexOf("/"));
+        if (
+          hit.length === 0 ||
+          ![...files.keys()].some((p) => p.startsWith(`${into}/`))
+        )
+          return missing();
+        files.set(target, files.get(source));
+        files.delete(source);
+      } else {
+        // Removing a path that is not there succeeds on cPanel 134.
+        assert.equal(op, "unlink");
+        for (const p of hit) files.delete(p);
+        if (hit.length > 0) deleted.push(source);
+      }
+      return api2([{ src: `/home/wptest/${source}`, result: 1, dest: null }]);
+    },
     [`POST ${base}/json-api/uapi_cpanel`]: (url, init) =>
       uapi(new URLSearchParams(String(init.body))),
     [`GET ${base}/json-api/create_user_session`]: (url) => {
@@ -859,6 +921,76 @@ test("the temporary installer on WHM uploads through a short-lived cPanel sessio
   assertNoSessionSecrets(diagnostics, "diagnostics");
 });
 
+const api2Of = (calls, func) =>
+  calls.filter(
+    (call) =>
+      key(call) === `GET ${BASE}/json-api/cpanel` &&
+      call.url.searchParams.get("cpanel_jsonapi_func") === func,
+  );
+
+test("on a WHM server older than cPanel 136 the installer is renamed and removed through API 2 with the WHM token", async () => {
+  const account = bareWhm({ legacy: true });
+  const { client, calls } = bareClient(account);
+  const result = await setup(client, { allowTemporaryInstaller: true });
+  assert.deepEqual(result.raw, {
+    siteUrl: "https://wp.example.test/",
+    version: "1.12.8",
+    aiEnabled: true,
+    warnings: [],
+  });
+  assert.equal(account.triggers.length, 1);
+  assert.deepEqual(generatedFiles(account), []);
+  const slugless = (value) =>
+    value === null
+      ? null
+      : value.replace(/novamira-hq-setup-[0-9a-f-]{36}/, "<slug>");
+  const operations = api2Of(calls, "fileop").map((call) => [
+    call.url.searchParams.get("op"),
+    slugless(call.url.searchParams.get("sourcefiles")),
+    slugless(call.url.searchParams.get("destfiles")),
+  ]);
+  assert.deepEqual(operations, [
+    [
+      "rename",
+      "public_html/wp-content/mu-plugins/<slug>.php.part",
+      "<slug>.php",
+    ],
+    ["unlink", "public_html/wp-content/<slug>", null],
+  ]);
+  // API 2 is known to answer before the session for the uploads is opened.
+  const order = calls.map(key);
+  const probe = order.indexOf(`GET ${BASE}/json-api/cpanel`);
+  assert.ok(probe >= 0);
+  assert.ok(probe < order.indexOf(`GET ${BASE}/json-api/create_user_session`));
+  for (const call of api2Of(calls, "fileop")) {
+    assert.equal(call.authorization, `whm root:${TOKEN}`);
+    assert.equal(call.cookie, null);
+  }
+  assert.equal(order.at(-1), LOGOUT);
+});
+
+test("a WHM server older than cPanel 136 that does not serve API 2 either stops setup before any session or upload", async () => {
+  const account = bareWhm({
+    legacy: true,
+    api2: () =>
+      whmFail(
+        "cpanel",
+        "Permission denied: this token may not call cPanel API functions",
+      ),
+  });
+  const { client, calls } = bareClient(account);
+  await assert.rejects(setup(client, { allowTemporaryInstaller: true }), {
+    code: "provider_unsupported",
+    message:
+      /older than version 136.*Nothing was changed on the site\. Install Novamira from WordPress → Plugins, then connect the site by URL\./,
+  });
+  assert.ok(calls.every((call) => call.method === "GET"));
+  assert.equal(uploadsOf(calls).length, 0);
+  assert.equal(account.session.logins, 0);
+  assert.deepEqual(generatedFiles(account), []);
+  assert.equal(account.triggers.length, 0);
+});
+
 test("behind a proxy on port 443 the session still goes to the WHM host on port 2083", async () => {
   const base = "https://whm.example.test";
   const account = bareWhm({ base });
@@ -978,8 +1110,9 @@ test("a login that does not answer a redirect with the cpsession cookie stops se
     assert.equal(login0.authorization, null, label);
     assert.equal(uploadsOf(calls).length, 0, label);
     assert.equal(account.session.logouts, 0, label);
-    // As on cPanel, the generated paths are removed after the failure.
-    assert.equal(deletesOf(calls).length, 3, label);
+    // As on cPanel: one removal before the first upload, which tells whether
+    // the server has the UAPI functions, then the three generated paths.
+    assert.equal(deletesOf(calls).length, 4, label);
     assert.deepEqual(generatedFiles(account), [], label);
     assertNoSessionSecrets(diagnostics, label);
   }

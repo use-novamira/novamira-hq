@@ -62,6 +62,10 @@ const NO_REPORT_MESSAGE =
   "The temporary installer did not report a result. It may have partly run; check Plugins in WordPress before retrying.";
 const CONFLICT_MESSAGE =
   "Another Novamira setup is running on this site. Wait ten minutes, then try again.";
+const OLD_CPANEL_MESSAGE =
+  "This server's cPanel is older than version 136 and does not serve the older file API either, so Novamira HQ cannot place and remove the temporary installer. Nothing was changed on the site. Install Novamira from WordPress → Plugins, then connect the site by URL.";
+const COMMA_MESSAGE =
+  "This site's folder has a comma in its path, which a cPanel older than version 136 cannot rename or remove files in. Nothing was changed on the site. Install Novamira from WordPress → Plugins, then connect the site by URL.";
 const PERMALINKS_MESSAGE =
   "WordPress permalinks are off on this site, so the temporary installer cannot run. Turn on permalinks in WordPress → Settings → Permalinks, or install Novamira from WordPress → Plugins.";
 
@@ -165,18 +169,183 @@ async function read(
   }
 }
 
-/** `true` when the path is gone afterwards; never throws. */
-async function remove(
-  api: CpanelApi,
-  path: string,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  try {
-    await api.uapi("Fileman", "delete_file", { path }, { signal });
-    return true;
-  } catch (error) {
-    return missing(error);
+/**
+ * cPanel older than 136 has no UAPI `rename_file` or `delete_file`: it answers
+ * that the function is not in the module, naming both in whatever language
+ * the account uses. An answer about the path itself names neither.
+ */
+function functionMissing(error: unknown, fn: string): boolean {
+  if (!(error instanceof CliError) || error.code !== "provider_error")
+    return false;
+  const reason = error.message.replace(`cPanel Fileman::${fn} failed`, "");
+  return reason.includes(fn) && reason.includes("Fileman");
+}
+
+/**
+ * Renames and removes files on one account: through UAPI on cPanel 136 or
+ * newer, through API 2's `Fileman::fileop` on older servers, which have no
+ * UAPI function for either.
+ */
+interface FileOperations {
+  /**
+   * Settles which API serves this account by removing `probe`, a generated
+   * path. Called before the first upload, so a server with neither API stops
+   * setup while nothing has been written.
+   */
+  ready(probe: string, signal?: AbortSignal): Promise<void>;
+  rename(
+    source: string,
+    destination: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /**
+   * `true` when the path is gone afterwards, `false` when cPanel refused.
+   * Throws when cPanel could not be asked, or when it has neither API.
+   */
+  remove(path: string, signal?: AbortSignal): Promise<boolean>;
+}
+
+function fileOperations(api: CpanelApi): FileOperations {
+  /** Whether this is a cPanel older than 136; unknown until the first removal. */
+  let legacy: boolean | undefined;
+
+  async function fileop(
+    op: "rename" | "unlink" | "trash",
+    source: string,
+    destination: string | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    // `fileop` takes comma-separated lists: a comma would name a second path.
+    if (source.includes(",") || destination?.includes(",") === true)
+      throw new CliError("provider_unsupported", COMMA_MESSAGE);
+    const rows = await api.api2(
+      "Fileman",
+      "fileop",
+      {
+        op,
+        sourcefiles: source,
+        ...(destination === undefined ? {} : { destfiles: destination }),
+        doubledecode: "0",
+      },
+      { signal },
+    );
+    const row =
+      Array.isArray(rows) && rows.length === 1 ? asRecord(rows[0]) : undefined;
+    if (row?.result === 1 || row?.result === "1") return;
+    const reason = typeof row?.err === "string" ? row.err : "";
+    throw new CliError(
+      "provider_error",
+      `cPanel Fileman::fileop failed${
+        reason === "" ? "." : `: ${reason.slice(0, 300)}`
+      }`,
+    );
   }
+
+  async function present(path: string, signal?: AbortSignal): Promise<boolean> {
+    const cut = path.lastIndexOf("/");
+    const name = path.slice(cut + 1);
+    for (const types of ["file", "dir"] as const)
+      if (
+        (await entries(api, path.slice(0, cut), types, signal)).some(
+          (entry) => entry.name === name,
+        )
+      )
+        return true;
+    return false;
+  }
+
+  /**
+   * On cPanel 11.134 `unlink` removes a file, and a directory with what is in
+   * it, and answers success for a path that is not there; cPanel documents it
+   * only as removing a symlink. So its answer is not taken as proof: whether
+   * the path is gone is read from the directory listing, and what is still
+   * there is moved to the account's trash instead.
+   */
+  async function legacyRemove(
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (!(await present(path, signal))) return true;
+    for (const op of ["unlink", "trash"] as const) {
+      try {
+        await fileop(op, path, undefined, signal);
+      } catch {
+        signal?.throwIfAborted();
+      }
+      if (!(await present(path, signal))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A read-only API 2 call: an answer means `fileop` can be reached too. Both
+   * are served with the same token, on cPanel's port and through WHM.
+   */
+  async function settleLegacy(signal?: AbortSignal): Promise<void> {
+    try {
+      await api.api2("Fileman", "getdiskinfo", {}, { signal });
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (
+        !(error instanceof CliError) ||
+        error.code === "network_error" ||
+        error.code === "timeout"
+      )
+        throw error;
+      throw new CliError("provider_unsupported", OLD_CPANEL_MESSAGE, {
+        cause: error,
+      });
+    }
+    legacy = true;
+  }
+
+  async function remove(path: string, signal?: AbortSignal): Promise<boolean> {
+    if (legacy !== true) {
+      try {
+        await api.uapi("Fileman", "delete_file", { path }, { signal });
+        legacy = false;
+        return true;
+      } catch (error) {
+        if (!functionMissing(error, "delete_file")) {
+          if (!(error instanceof CliError) || error.code !== "provider_error")
+            throw error;
+          legacy = false;
+          return missing(error);
+        }
+      }
+      await settleLegacy(signal);
+    }
+    return legacyRemove(path, signal);
+  }
+
+  return {
+    async ready(probe, signal) {
+      if (legacy === undefined) await remove(probe, signal);
+      if (legacy === true && probe.includes(","))
+        throw new CliError("provider_unsupported", COMMA_MESSAGE);
+    },
+    async rename(source, destination, signal) {
+      if (legacy === true) {
+        // `fileop` resolves the destination in the source's own directory
+        // (measured on cPanel 11.134), so it takes the new name alone.
+        const cut = source.lastIndexOf("/");
+        if (destination.slice(0, cut + 1) !== source.slice(0, cut + 1))
+          throw new CliError(
+            "internal_error",
+            "A rename must stay in one directory.",
+          );
+        await fileop("rename", source, destination.slice(cut + 1), signal);
+        return;
+      }
+      await api.uapi(
+        "Fileman",
+        "rename_file",
+        { source, destination },
+        { method: "POST", signal },
+      );
+    },
+    remove,
+  };
 }
 
 /**
@@ -185,8 +354,9 @@ async function remove(
  * age cPanel does not report, belongs to a run that may still be going, so
  * setup stops instead of touching anything.
  */
-export async function removeLeftovers(
+async function removeLeftovers(
   api: CpanelApi,
+  files: FileOperations,
   site: CpanelWordPress,
   now: number,
   signal?: AbortSignal,
@@ -209,7 +379,7 @@ export async function removeLeftovers(
     ...installers.map((entry) => `${content}/mu-plugins/${entry.name}`),
     ...directories.map((entry) => `${content}/${entry.name}`),
   ])
-    if (await remove(api, path, signal)) removed.push(path);
+    if (await files.remove(path, signal)) removed.push(path);
   return removed;
 }
 
@@ -432,7 +602,14 @@ export async function setupWithInstaller(
   const content = `${root}/wp-content`;
 
   // Preconditions, read-only except the removal of expired generated leftovers.
-  await removeLeftovers(api, site, Math.floor(deps.now() / 1000), signal);
+  const files = fileOperations(api);
+  await removeLeftovers(
+    api,
+    files,
+    site,
+    Math.floor(deps.now() / 1000),
+    signal,
+  );
   const htaccess = await read(api, root, ".htaccess", signal);
   if (
     htaccess === undefined ||
@@ -473,6 +650,9 @@ export async function setupWithInstaller(
     throw new CliError("internal_error", "Invalid setup directory name.");
   const workDir = `${content}/${slug}`;
   const muPlugins = `${content}/mu-plugins`;
+  // Before the first upload: a server that can neither rename nor remove
+  // would be left with files HQ could not take back.
+  await files.ready(`${muPlugins}/${slug}.php.part`, signal);
 
   let outcome: InstallerStatus | undefined;
   let failure: { readonly error: unknown } | undefined;
@@ -534,14 +714,10 @@ export async function setupWithInstaller(
       signal,
     );
     placed = true;
-    await api.uapi(
-      "Fileman",
-      "rename_file",
-      {
-        source: `${muPlugins}/${slug}.php.part`,
-        destination: `${muPlugins}/${slug}.php`,
-      },
-      { method: "POST", signal },
+    await files.rename(
+      `${muPlugins}/${slug}.php.part`,
+      `${muPlugins}/${slug}.php`,
+      signal,
     );
 
     await siteRequest(fetcher, metadataUrl, signal);
@@ -560,7 +736,10 @@ export async function setupWithInstaller(
   // leave files behind. The installer goes first, so no new run can start.
   const warnings: string[] = [];
   const removeOrWarn = async (path: string): Promise<void> => {
-    if (!(await remove(api, path, AbortSignal.timeout(30_000))))
+    const gone = await files
+      .remove(path, AbortSignal.timeout(30_000))
+      .catch(() => false);
+    if (!gone)
       warnings.push(
         `Novamira HQ could not remove ${path} from the site. Delete it in cPanel → File Manager.`,
       );

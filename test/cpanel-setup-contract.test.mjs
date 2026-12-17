@@ -1103,6 +1103,87 @@ function bareAccount(options = {}) {
       return ok({ path });
     },
   };
+  // cPanel older than 136: UAPI's Fileman has neither rename_file nor
+  // delete_file; the same operations exist only as API 2's Fileman::fileop.
+  // The answers below are the ones a cPanel 11.134 server gave.
+  const trashed = [];
+  if (options.legacy) {
+    const noFunction = (fn) => () => [
+      200,
+      {
+        status: 0,
+        errors: [
+          `The system could not find the function “${fn}” in the module “Fileman”.`,
+        ],
+        data: null,
+      },
+    ];
+    routes["POST /execute/Fileman/rename_file"] = noFunction("rename_file");
+    routes["GET /execute/Fileman/delete_file"] = noFunction("delete_file");
+    const api2 = (func, data, error) => [
+      200,
+      {
+        cpanelresult: {
+          apiversion: 2,
+          module: "Fileman",
+          func,
+          data,
+          event: { result: 1 },
+          ...(error === undefined ? {} : { error }),
+        },
+      },
+    ];
+    routes["GET /json-api/cpanel"] = (url) => {
+      const query = url.searchParams;
+      assert.equal(query.get("cpanel_jsonapi_user"), USER);
+      assert.equal(query.get("cpanel_jsonapi_apiversion"), "2");
+      assert.equal(query.get("cpanel_jsonapi_module"), "Fileman");
+      if (options.api2) return options.api2(url);
+      const func = query.get("cpanel_jsonapi_func");
+      if (func === "getdiskinfo") return api2(func, [{ spaceused: "1" }]);
+      assert.equal(func, "fileop");
+      assert.equal(query.get("doubledecode"), "0");
+      const op = query.get("op");
+      const source = query.get("sourcefiles");
+      const destination = query.get("destfiles");
+      // A comma would make fileop act on more than one path.
+      assert.ok(!source.includes(","));
+      const failed = (err) =>
+        api2(func, [{ src: source, result: 0, err }], err);
+      const done = () =>
+        api2(func, [{ src: `/home/${USER}/${source}`, result: 1 }]);
+      const override = options.fileop?.(op, source);
+      if (override === "ignored") return done();
+      if (override !== undefined) return failed(override);
+      const hit = [...files.keys()].filter(
+        (p) => p === source || p.startsWith(`${source}/`),
+      );
+      if (op === "rename") {
+        // As measured on cPanel 134: the destination is resolved against the
+        // source's own directory, so only a bare name stays in it.
+        const directory = source.slice(0, source.lastIndexOf("/"));
+        const target = `${directory}/${destination}`;
+        const into = target.slice(0, target.lastIndexOf("/"));
+        if (
+          hit.length === 0 ||
+          ![...files.keys()].some((p) => p.startsWith(`${into}/`))
+        )
+          return failed("No such file or directory");
+        if (files.has(target)) return failed("already exists");
+        files.set(target, files.get(source));
+        files.delete(source);
+        return done();
+      }
+      if (op !== "unlink" && op !== "trash")
+        throw new Error(`unexpected fileop ${op}`);
+      // As measured on cPanel 134: removing a path that is not there succeeds.
+      if (hit.length === 0)
+        return op === "unlink" ? done() : failed("No such file or directory");
+      for (const p of hit) files.delete(p);
+      (op === "trash" ? trashed : deleted).push(source);
+      return done();
+    };
+  }
   const site = async (input, init = {}) => {
     const url = new URL(String(input));
     if (url.hostname === "license.dynamic.ooo")
@@ -1145,7 +1226,7 @@ function bareAccount(options = {}) {
     }
     return new Response("{}", { status: 404 });
   };
-  return { files, deleted, routes, site, triggers };
+  return { files, deleted, trashed, routes, site, triggers };
 }
 
 const installerSetup = (client, extra = {}) =>
@@ -1618,7 +1699,10 @@ test("an installer that started but has not reported is removed first, then give
         ? `delete ${call.url.searchParams.get("path").split("/").pop()}`
         : "list",
     );
-  assert.match(order[0], /^delete novamira-hq-setup-[0-9a-f-]{36}\.php$/);
+  // Before any upload, one removal of the not yet existing `.part` tells
+  // whether this cPanel has the UAPI functions at all.
+  assert.match(order[0], /^delete novamira-hq-setup-[0-9a-f-]{36}\.php\.part$/);
+  assert.match(order[1], /^delete novamira-hq-setup-[0-9a-f-]{36}\.php$/);
   assert.equal(order.at(-1).startsWith("delete novamira-hq-setup-"), true);
   assert.ok(!order.at(-1).endsWith(".php"));
   assert.ok(order.indexOf("list") > 0);
@@ -2052,4 +2136,214 @@ test("a generated leftover without a modification time counts as a running setup
   });
   await assert.rejects(installerSetup(client), { code: "conflict" });
   assert.deepEqual(account.deleted, []);
+});
+
+/* -------------------------------------------------------------------------- */
+/* cPanel older than 136: no UAPI rename or delete, API 2's fileop instead    */
+/* -------------------------------------------------------------------------- */
+
+const OLD_CPANEL =
+  /older than version 136.*Nothing was changed on the site\. Install Novamira from WordPress → Plugins, then connect the site by URL\./;
+
+/** The API 2 calls of one function, as their own parameters. */
+const api2Calls = (calls, func) =>
+  calls
+    .filter(
+      (call) =>
+        call.url.pathname === "/json-api/cpanel" &&
+        call.url.searchParams.get("cpanel_jsonapi_func") === func,
+    )
+    .map((call) =>
+      Object.fromEntries(
+        [...call.url.searchParams].filter(
+          ([name]) => !name.startsWith("cpanel_jsonapi_"),
+        ),
+      ),
+    );
+
+test("on a cPanel older than 136 the installer is renamed and removed through API 2, leaving nothing behind", async () => {
+  const account = bareAccount({ legacy: true });
+  const { client, calls } = cpanelFixture(account.routes, {
+    transferFetch: account.site,
+  });
+  const result = await installerSetup(client);
+  assert.deepEqual(result.raw, {
+    siteUrl: "https://wp.example.test/",
+    version: "1.12.8",
+    aiEnabled: true,
+    warnings: [],
+  });
+  assert.equal(account.triggers.length, 1);
+  assert.deepEqual(setupFiles(account), []);
+  assert.deepEqual(account.trashed, []);
+  const operations = api2Calls(calls, "fileop");
+  const slug = /novamira-hq-setup-[0-9a-f-]{36}/.exec(
+    operations[0].sourcefiles,
+  )[0];
+  // The rename, then only what is still there: the installer removed itself
+  // and the `.part` was renamed away, so the working directory alone.
+  assert.deepEqual(operations, [
+    {
+      op: "rename",
+      sourcefiles: `public_html/wp-content/mu-plugins/${slug}.php.part`,
+      // The new name alone: cPanel resolves it in the source's directory.
+      destfiles: `${slug}.php`,
+      doubledecode: "0",
+    },
+    {
+      op: "unlink",
+      sourcefiles: `public_html/wp-content/${slug}`,
+      doubledecode: "0",
+    },
+  ]);
+  // API 2 is known to answer before the first upload.
+  const paths = calls.map((call) => call.url.pathname);
+  const probe = paths.indexOf("/json-api/cpanel");
+  assert.ok(probe >= 0);
+  assert.ok(probe < paths.indexOf("/execute/Fileman/upload_files"));
+  assert.equal(calls[probe].method, "GET");
+  assert.ok(
+    calls.every((call) => call.authorization === `cpanel ${USER}:${TOKEN}`),
+  );
+});
+
+test("a cPanel older than 136 that does not serve API 2 either stops setup before any write", async () => {
+  for (const api2 of [
+    () => [
+      200,
+      {
+        cpanelresult: {
+          apiversion: 2,
+          error: "Access denied",
+          data: { reason: "Access denied", result: "0" },
+          type: "text",
+        },
+      },
+    ],
+    () => [403, "<html>Forbidden</html>", "text/html"],
+    () => [404, "<html>Not found</html>", "text/html"],
+  ]) {
+    const account = bareAccount({ legacy: true, api2 });
+    const { client, calls } = cpanelFixture(account.routes, {
+      transferFetch: account.site,
+    });
+    await assert.rejects(installerSetup(client), {
+      code: "provider_unsupported",
+      message: OLD_CPANEL,
+    });
+    assert.ok(calls.every((call) => call.method === "GET"));
+    assert.deepEqual(api2Calls(calls, "fileop"), []);
+    assert.deepEqual(setupFiles(account), []);
+    assert.equal(account.triggers.length, 0);
+  }
+});
+
+test("leftovers of earlier failed setups on a cPanel older than 136 are removed through API 2 by exact name", async () => {
+  const old = "novamira-hq-setup-22222222-2222-4222-8222-222222222222";
+  const account = bareAccount({
+    legacy: true,
+    mtime: Math.floor(Date.now() / 1000) - 3600,
+    files: {
+      [`public_html/wp-content/${old}/novamira.zip`]: "zip",
+      [`public_html/wp-content/mu-plugins/${old}.php.part`]: "<?php",
+      "public_html/wp-content/mu-plugins/other.php": "<?php",
+      "public_html/wp-content/novamira-hq-setup-notes/keep.txt": "x",
+    },
+  });
+  const { client } = cpanelFixture(account.routes, {
+    transferFetch: account.site,
+  });
+  const result = await installerSetup(client);
+  assert.deepEqual(result.raw.warnings, []);
+  assert.ok(account.deleted.includes(`public_html/wp-content/${old}`));
+  assert.ok(
+    account.deleted.includes(
+      `public_html/wp-content/mu-plugins/${old}.php.part`,
+    ),
+  );
+  assert.ok(account.deleted.every((path) => GENERATED_PATH.test(path)));
+  assert.deepEqual(account.trashed, []);
+  // Only the folder that merely looks like one of HQ's is left.
+  assert.deepEqual(setupFiles(account), [
+    "public_html/wp-content/novamira-hq-setup-notes/keep.txt",
+  ]);
+  assert.ok(account.files.has("public_html/wp-content/mu-plugins/other.php"));
+});
+
+test("a site folder with a comma in its path on a cPanel older than 136 stops setup before any write", async () => {
+  // API 2 takes comma-separated lists of paths: HQ never sends such a path.
+  const account = bareAccount({
+    legacy: true,
+    files: {
+      "sites/a,b/wp-config.php": "<?php",
+      "sites/a,b/.htaccess":
+        "# BEGIN WordPress\nRewriteRule . /index.php [L]\n# END WordPress\n",
+    },
+  });
+  const { calls, run } = directInstaller(account, {
+    siteUrl: "https://wp.example.test/",
+    documentRoot: "sites/a,b",
+  });
+  await assert.rejects(run, {
+    code: "provider_unsupported",
+    message:
+      /comma in its path.*Nothing was changed on the site\. Install Novamira from WordPress → Plugins, then connect the site by URL\./,
+  });
+  assert.ok(calls.every((call) => call.method === "GET"));
+  assert.deepEqual(api2Calls(calls, "fileop"), []);
+  assert.deepEqual(setupFiles(account), []);
+  assert.equal(account.triggers.length, 0);
+});
+
+test("an API 2 removal that leaves the path in place is repeated as a move to the trash", async () => {
+  // cPanel documents `unlink` as removing a symlink: an answer that says it
+  // worked is not taken as proof that the path is gone.
+  const account = bareAccount({
+    legacy: true,
+    fileop: (op) => (op === "unlink" ? "ignored" : undefined),
+  });
+  const { client } = cpanelFixture(account.routes, {
+    transferFetch: account.site,
+  });
+  const result = await installerSetup(client);
+  assert.deepEqual(result.raw.warnings, []);
+  assert.deepEqual(setupFiles(account), []);
+  assert.equal(account.trashed.length, 1);
+  assert.match(
+    account.trashed[0],
+    /^public_html\/wp-content\/novamira-hq-setup-[0-9a-f-]{36}$/,
+  );
+});
+
+test("a cleanup API 2 cannot do becomes a warning naming the path", async () => {
+  const account = bareAccount({
+    legacy: true,
+    fileop: (op) => (op === "rename" ? undefined : "Permission denied"),
+  });
+  const { client } = cpanelFixture(account.routes, {
+    transferFetch: account.site,
+  });
+  const result = await installerSetup(client);
+  assert.equal(result.raw.warnings.length, 1);
+  assert.match(
+    result.raw.warnings[0],
+    /^Novamira HQ could not remove public_html\/wp-content\/novamira-hq-setup-[0-9a-f-]{36} from the site\. Delete it in cPanel → File Manager\.$/,
+  );
+});
+
+test("an API 2 rename cPanel refuses stops setup, cleans up and never triggers", async () => {
+  const account = bareAccount({
+    legacy: true,
+    fileop: (op) => (op === "rename" ? "Permission denied" : undefined),
+  });
+  const { client } = cpanelFixture(account.routes, {
+    transferFetch: account.site,
+  });
+  await assert.rejects(installerSetup(client), {
+    code: "provider_error",
+    message: "cPanel Fileman::fileop failed: Permission denied",
+  });
+  assert.equal(account.triggers.length, 0);
+  assert.deepEqual(setupFiles(account), []);
+  assert.ok(account.deleted.every((path) => GENERATED_PATH.test(path)));
 });

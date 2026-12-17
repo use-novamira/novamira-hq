@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Novamira setup on cPanel and WHM accounts without WP Toolkit works on
+  servers older than cPanel 136. It used to stop every time with "The system
+  could not find the function "rename_file" in the module "Fileman"" and leave
+  the temporary installer's files on the site, because those servers have no
+  such function. There HQ now renames and removes the installer through
+  cPanel's older file API, and also removes what earlier failed attempts left
+  behind. A server that offers neither way is refused before anything is
+  uploaded.
+
 ## 1.0.0-rc.1 - 2026-12-08
 
 ### Fixed

@@ -96,6 +96,18 @@ export interface CpanelApi {
     options?: Omit<CpanelUapiOptions, "method">,
   ): Promise<unknown>;
   /**
+   * One cPanel API 2 call, `GET /json-api/cpanel`; returns `cpanelresult.data`.
+   * cPanel deprecated API 2, but a server older than cPanel 136 renames and
+   * removes files only through its `Fileman::fileop`. Never retried: these
+   * calls change files, and a repeated one would answer for the first.
+   */
+  api2(
+    module: string,
+    fn: string,
+    params?: Readonly<Record<string, string>>,
+    options?: Omit<CpanelUapiOptions, "method">,
+  ): Promise<unknown>;
+  /**
    * WP Toolkit REST below `/3rdparty/wpt/index.php`. HTTP 401, 403 or 404 on
    * the installation list (detection) mean the account has no WP Toolkit and
    * return `undefined`: cPanel answers 401 with its HTML login page when the
@@ -273,6 +285,52 @@ export function uapiEnvelopeData(
   );
 }
 
+/** The query of one API 2 call; the account fields come last so a parameter cannot redirect it. */
+export function api2Query(
+  user: string,
+  module: string,
+  fn: string,
+  params: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return {
+    ...params,
+    cpanel_jsonapi_user: user,
+    cpanel_jsonapi_apiversion: "2",
+    cpanel_jsonapi_module: module,
+    cpanel_jsonapi_func: fn,
+  };
+}
+
+/**
+ * Reads an API 2 answer: `cpanelresult.data` when the call as a whole worked,
+ * otherwise a provider error carrying cPanel's reason. Shared by cPanel's own
+ * port and WHM's `cpanel` function, which may wrap the result in `data`.
+ */
+export function api2ResultData(
+  value: unknown,
+  module: string,
+  fn: string,
+): unknown {
+  const envelope = asRecord(value);
+  const result =
+    asRecord(envelope?.cpanelresult) ??
+    asRecord(asRecord(envelope?.data)?.cpanelresult);
+  if (result === undefined)
+    throw new CliError(
+      "provider_error",
+      "cPanel returned an unexpected response; check the panel address.",
+    );
+  const event = asRecord(result.event)?.result;
+  const error = typeof result.error === "string" ? result.error : "";
+  if (error === "" && (event === 1 || event === "1")) return result.data;
+  throw new CliError(
+    "provider_error",
+    `cPanel ${module}::${fn} failed${
+      error === "" ? "." : `: ${error.slice(0, 300)}`
+    }`,
+  );
+}
+
 /**
  * Runs one WP-CLI command (an argv array, never a shell string) through WP
  * Toolkit's internal WP-CLI endpoint and returns its stdout, whatever the
@@ -382,6 +440,30 @@ export function createCpanelApi(context: ProviderClientContext): CpanelApi {
     },
     uapiMultipart(module, fn, body, options = {}) {
       return execute(module, fn, "POST", { body }, options);
+    },
+    async api2(module, fn, params = {}, options = {}) {
+      const value = await guarded(async () => {
+        try {
+          return await http.json({
+            path: `${target.origin}/json-api/cpanel`,
+            method: "GET",
+            query: api2Query(target.username, module, fn, params),
+            idempotent: false,
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+            ...(options.timeoutMs === undefined
+              ? {}
+              : {
+                  timeoutMs: options.timeoutMs,
+                  totalTimeoutMs: options.timeoutMs,
+                }),
+          });
+        } catch (error) {
+          if (notAnApiAnswer(error))
+            throw new CliError("provider_error", NOT_A_PANEL);
+          throw error;
+        }
+      });
+      return api2ResultData(value, module, fn);
     },
     async wpt(path, init = {}) {
       const body: HttpBody | undefined =
