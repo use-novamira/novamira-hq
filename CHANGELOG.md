@@ -12,6 +12,10 @@
   cPanel's older file API, and also removes what earlier failed attempts left
   behind. A server that offers neither way is refused before anything is
   uploaded.
+- A WHM address entered for a cPanel hosting account is now refused with a
+  message that says so and points to the WHM account type. HQ used to answer
+  only that cPanel rejected the username and API token; that message now also
+  says a token created in WHM works only with a WHM hosting account.
 
 ## 1.0.0-rc.1 - 2026-12-08
 

@@ -48,6 +48,13 @@ export function cpanelTarget(context: ProviderClientContext): CpanelTarget {
       "config_error",
       "cPanel needs an HTTPS panel address such as https://server.example.com:2083, with no path, query or credentials.",
     );
+  // WHM's ports answer WHM, which refuses a cPanel login as it would a wrong
+  // token: said here, the mix-up of the two providers has a way out.
+  if (url.port === "2086" || url.port === "2087")
+    throw new CliError(
+      "config_error",
+      "This is the WHM address, not the cPanel one. For one cPanel account use its cPanel address, usually on port 2083; to connect a WHM server, add it as a WHM hosting account instead.",
+    );
   return { origin: url.origin, username };
 }
 
@@ -248,7 +255,7 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
       )
         throw new CliError(
           "credential_invalid",
-          "cPanel rejected the username and API token. Check that the token belongs to this cPanel username and has not been revoked.",
+          "cPanel rejected the username and API token. Check that the token belongs to this cPanel username and has not been revoked. A token created in WHM works only with a WHM hosting account.",
         );
     }
     throw error;

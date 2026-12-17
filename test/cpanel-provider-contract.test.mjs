@@ -63,6 +63,18 @@ test("cPanel requires an HTTPS panel URL at the root and a valid username", () =
   });
 });
 
+test("cPanel refuses a WHM address and says where a WHM server is added", () => {
+  for (const baseUrl of [
+    "https://server.example.test:2086",
+    "https://server.example.test:2087",
+  ])
+    assert.throws(() => cpanelFixture({}, { baseUrl }), {
+      code: "config_error",
+      message:
+        "This is the WHM address, not the cPanel one. For one cPanel account use its cPanel address, usually on port 2083; to connect a WHM server, add it as a WHM hosting account instead.",
+    });
+});
+
 test("cPanel without a configured panel URL makes no request", async () => {
   const { client, calls } = cpanelFixture(LIST_DOMAINS, { missingUrl: true });
   await assert.rejects(client.validate(), { code: "config_error" });
@@ -80,6 +92,11 @@ test("cPanel reports a rejected token or username as credential_invalid", async 
   await assert.rejects(client.validate(), (error) => {
     assert.equal(error.code, "credential_invalid");
     assert.match(error.message, /username and API token/);
+    // The commonest mix-up: a token made in WHM, entered for a cPanel account.
+    assert.match(
+      error.message,
+      /A token created in WHM works only with a WHM hosting account\.$/,
+    );
     assert.ok(!error.message.includes(TOKEN));
     return true;
   });
