@@ -6,6 +6,29 @@ import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+// Windows refuses for a moment to rename a file, or a folder holding one, that
+// another process still has open; an antivirus scanning a freshly written
+// executable is the usual one. Retry those errors briefly, as graceful-fs
+// does, and fail on anything else or once the time is up.
+async function renameRetrying(from, to) {
+  const deadline = Date.now() + 10_000;
+  for (let delay = 50; ; delay = Math.min(delay * 2, 1_000)) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      if (
+        process.platform !== "win32" ||
+        !["EPERM", "EACCES", "EBUSY"].includes(error.code) ||
+        Date.now() + delay > deadline
+      )
+        throw error;
+      await sleep(delay);
+    }
+  }
+}
 
 /** Invoked by desktop-smoke with isolated storage and no external runtimes. */
 export async function verifyCommandRegistration(executable, home, environment) {
@@ -98,11 +121,11 @@ export async function verifyCommandRegistration(executable, home, environment) {
   // signature attached to a modified vnode and can cause a kernel SIGKILL.
   const replacement = `${app}.replacement`;
   await copyFile(executable, replacement);
-  await rename(replacement, app);
+  await renameRetrying(replacement, app);
   const updated = run(launcher, ["--help"]);
   assert.equal(updated.status, 0, describe(updated));
   const movedBundle = `${bundle} moved`;
-  await rename(bundle, movedBundle);
+  await renameRetrying(bundle, movedBundle);
   const moved = app.replace(bundle, movedBundle);
   if (process.platform !== "darwin") {
     const missing = run(launcher, ["--help"]);
