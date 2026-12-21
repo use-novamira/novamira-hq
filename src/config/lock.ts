@@ -70,6 +70,10 @@ function sameIdentity(left: LockIdentity, right: LockIdentity): boolean {
 
 export class ProfileLockManager {
   private readonly heldKeys = new Set<string>();
+  // Hardening the lock directory is one helper process on Windows, and a
+  // command takes several locks. One manager serves one process, so the
+  // directory is hardened once and every later lock reuses that result.
+  private lockDirectoryReady: Promise<void> | undefined;
 
   constructor(
     private readonly stateDir: string,
@@ -104,14 +108,34 @@ export class ProfileLockManager {
     const staleMs = options.staleMs ?? 60_000;
     const pollMs = options.pollMs ?? 25;
     const lockDir = lockDirectory(this.stateDir);
-    await secureDirectory(lockDir, this.security);
+    await this.ensureLockDirectory(lockDir);
     const lockPath = lockFilePath(this.stateDir, profileName);
     const started = Date.now();
     const owner = randomUUID();
+    let directoryRestored = false;
+    // The directory was hardened earlier in this process and has been removed
+    // since. Create and harden it again, once; any other error is rethrown.
+    const restoreDirectory = async (error: unknown): Promise<void> => {
+      if (
+        (error as NodeJS.ErrnoException).code !== "ENOENT" ||
+        directoryRestored
+      )
+        throw error;
+      directoryRestored = true;
+      this.lockDirectoryReady = undefined;
+      await this.ensureLockDirectory(lockDir);
+    };
 
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- acquisition retries until success or timeout
     while (true) {
-      if (await this.recoveryInProgress(lockDir, lockPath, staleMs)) {
+      let recovering: boolean;
+      try {
+        recovering = await this.recoveryInProgress(lockDir, lockPath, staleMs);
+      } catch (error) {
+        await restoreDirectory(error);
+        continue;
+      }
+      if (recovering) {
         await this.waitToRetry(profileName, started, timeoutMs, pollMs);
         continue;
       }
@@ -120,6 +144,10 @@ export class ProfileLockManager {
       try {
         handle = await open(lockPath, "wx", 0o600);
       } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          await restoreDirectory(error);
+          continue;
+        }
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       }
       if (handle !== undefined) {
@@ -171,6 +199,19 @@ export class ProfileLockManager {
         continue;
       await this.waitToRetry(profileName, started, timeoutMs, pollMs);
     }
+  }
+
+  private ensureLockDirectory(lockDir: string): Promise<void> {
+    if (this.lockDirectoryReady === undefined) {
+      const ready = secureDirectory(lockDir, this.security);
+      this.lockDirectoryReady = ready;
+      // A failure is not remembered: the next lock tries again.
+      ready.catch(() => {
+        if (this.lockDirectoryReady === ready)
+          this.lockDirectoryReady = undefined;
+      });
+    }
+    return this.lockDirectoryReady;
   }
 
   private async inspect(

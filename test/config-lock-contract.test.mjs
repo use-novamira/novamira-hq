@@ -227,3 +227,88 @@ test("a former owner cannot release a replacement lock", async () => {
     await rm(state.stateDir, { recursive: true, force: true });
   }
 });
+
+function recordingSecurity() {
+  const calls = [];
+  const inner = new UnixFileSecurity();
+  return {
+    calls,
+    count: (kind) => calls.filter((call) => call.kind === kind).length,
+    security: {
+      secureDirectory: async (path) => {
+        calls.push({ kind: "directory", path });
+        await inner.secureDirectory(path);
+      },
+      secureFile: async (path) => {
+        calls.push({ kind: "file", path });
+        await inner.secureFile(path);
+      },
+    },
+  };
+}
+
+test("a lock manager hardens its lock directory once, however many locks it takes", async () => {
+  const stateDir = await mkdtemp(join(tmpdir(), "novamira-hq-lock-"));
+  try {
+    const recorded = recordingSecurity();
+    const locks = new ProfileLockManager(stateDir, recorded.security);
+    await locks.withLock("first", async () => undefined);
+    await locks.withLock("second", async () => undefined);
+    await (
+      await locks.acquire("third")
+    )();
+    // Two locks requested at once share the single hardening as well.
+    await Promise.all([
+      locks.withLock("fourth", async () => undefined),
+      locks.withLock("fifth", async () => undefined),
+    ]);
+    assert.equal(recorded.count("directory"), 1);
+    assert.deepEqual(recorded.calls[0], {
+      kind: "directory",
+      path: lockDirectory(stateDir),
+    });
+    // Every lock file is still hardened on its own.
+    assert.equal(recorded.count("file"), 5);
+
+    // Another manager is another process: it hardens the directory again.
+    const next = recordingSecurity();
+    await new ProfileLockManager(stateDir, next.security).withLock(
+      "first",
+      async () => undefined,
+    );
+    assert.equal(next.count("directory"), 1);
+  } finally {
+    await rm(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a lock directory that could not be hardened, or that disappears, is hardened again", async () => {
+  const stateDir = await mkdtemp(join(tmpdir(), "novamira-hq-lock-"));
+  try {
+    const recorded = recordingSecurity();
+    let refuse = true;
+    const security = {
+      ...recorded.security,
+      secureDirectory: async (path) => {
+        await recorded.security.secureDirectory(path);
+        if (refuse) throw new Error("ACL helper refused");
+      },
+    };
+    const locks = new ProfileLockManager(stateDir, security);
+    await assert.rejects(
+      locks.withLock("first", async () => undefined),
+      /ACL helper refused/,
+    );
+    assert.equal(recorded.count("file"), 0);
+    refuse = false;
+    await locks.withLock("first", async () => undefined);
+    assert.equal(recorded.count("directory"), 2);
+
+    await rm(lockDirectory(stateDir), { recursive: true, force: true });
+    assert.equal(await locks.withLock("second", async () => "held"), "held");
+    assert.equal(recorded.count("directory"), 3);
+    assert.equal(recorded.count("file"), 2);
+  } finally {
+    await rm(stateDir, { recursive: true, force: true });
+  }
+});
