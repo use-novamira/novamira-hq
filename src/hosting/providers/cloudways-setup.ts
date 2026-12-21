@@ -29,17 +29,29 @@ export function cloudwaysPlugins(value: unknown): Record<string, unknown>[] {
     );
   return root.data.map((value: unknown) => {
     const row = asRecord(value);
+    // Cloudways answers with `current_version` and a boolean `active`;
+    // `version` and `status` are kept for any response that still carries them.
+    const version =
+      typeof row?.current_version === "string"
+        ? row.current_version
+        : row?.version;
+    const status =
+      typeof row?.active === "boolean"
+        ? row.active
+          ? "active"
+          : "inactive"
+        : row?.status;
     if (
       !row ||
       typeof row.slug !== "string" ||
-      typeof row.version !== "string" ||
-      typeof row.status !== "string"
+      typeof version !== "string" ||
+      typeof status !== "string"
     )
       throw new CliError(
         "provider_error",
         "Cloudways returned an invalid plugin inventory.",
       );
-    return { name: row.slug, version: row.version, status: row.status };
+    return { name: row.slug, version, status };
   });
 }
 
