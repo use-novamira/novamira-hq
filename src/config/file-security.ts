@@ -73,6 +73,20 @@ export function aclWorkerRequest(
   );
 }
 
+/** Runners whose storage permission helper is running. */
+const runnersWithHelper = new Set<SpawnCommandRunner>();
+
+/**
+ * Stop every storage permission helper this process started. A helper stays
+ * open between checks, so that a dashboard or an MCP server does not start
+ * PowerShell for each one, and an open child keeps the process from ending: a
+ * command that has finished would wait until the helper's idle time ran out.
+ * Stopping is always safe, because the next check starts a new helper.
+ */
+export function stopStoragePermissionHelpers(): void {
+  for (const runner of [...runnersWithHelper]) runner.close();
+}
+
 export class SpawnCommandRunner implements CommandRunner {
   private aclWorker: ChildProcessByStdio<Writable, Readable, null> | undefined;
   private aclOutput = "";
@@ -153,6 +167,11 @@ export class SpawnCommandRunner implements CommandRunner {
     return run;
   }
 
+  /** Stop the helper, if one is running. The next check starts a new one. */
+  close(): void {
+    if (this.aclWorker !== undefined) this.stopAclWorker();
+  }
+
   private aclRequest(request: string): Promise<string> {
     if (this.aclIdle !== undefined) clearTimeout(this.aclIdle);
     if (this.aclWorker === undefined) {
@@ -166,6 +185,7 @@ export class SpawnCommandRunner implements CommandRunner {
         },
       );
       this.aclWorker = worker;
+      runnersWithHelper.add(this);
       worker.stdout.setEncoding("utf8");
       worker.stdout.on("data", (chunk: string) => {
         if (this.aclWorker !== worker) return;
@@ -232,6 +252,7 @@ export class SpawnCommandRunner implements CommandRunner {
     }
     const worker = this.aclWorker;
     this.aclWorker = undefined;
+    runnersWithHelper.delete(this);
     this.aclOutput = "";
     worker?.kill();
   }

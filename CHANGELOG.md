@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- On Windows, a command run from the terminal now ends as soon as it has
+  printed its result. It used to stay open for about two more minutes, waiting
+  for the helper that checks the permissions of HQ's files to stop by itself.
 - Novamira setup on cPanel and WHM accounts without WP Toolkit works on
   servers older than cPanel 136. It used to stop every time with "The system
   could not find the function "rename_file" in the module "Fileman"" and leave

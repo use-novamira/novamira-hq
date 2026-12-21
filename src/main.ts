@@ -18,7 +18,10 @@ import {
   PROGRAM_NAME,
   type GlobalOptions,
 } from "./cli/program.js";
-import { defaultFileSecurity } from "./config/file-security.js";
+import {
+  defaultFileSecurity,
+  stopStoragePermissionHelpers,
+} from "./config/file-security.js";
 import { ProfileLockManager } from "./config/lock.js";
 import { platformPaths, type PathEnvironment } from "./config/paths.js";
 import { ConfigStore } from "./config/profiles.js";
@@ -378,5 +381,8 @@ export async function main(
       : asCliError(error);
     const active = renderer ?? rendererFor(fallbackOptions(program, argv));
     return active.failure(cliError);
+  } finally {
+    // The command is over: nothing may keep the process open after it.
+    stopStoragePermissionHelpers();
   }
 }
