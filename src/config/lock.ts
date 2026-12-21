@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createHash, randomUUID } from "node:crypto";
-import { link, open, readFile, readdir, stat, unlink } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  stat,
+  unlink,
+} from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, join } from "node:path";
 import { CliError } from "../errors.js";
@@ -74,6 +82,9 @@ export class ProfileLockManager {
   // command takes several locks. One manager serves one process, so the
   // directory is hardened once and every later lock reuses that result.
   private lockDirectoryReady: Promise<void> | undefined;
+  // Set when this manager created the state directory and has not yet
+  // hardened it, so that a failed hardening is retried by the next lock.
+  private stateDirectoryCreated = false;
 
   constructor(
     private readonly stateDir: string,
@@ -203,7 +214,7 @@ export class ProfileLockManager {
 
   private ensureLockDirectory(lockDir: string): Promise<void> {
     if (this.lockDirectoryReady === undefined) {
-      const ready = secureDirectory(lockDir, this.security);
+      const ready = this.prepareLockDirectory(lockDir);
       this.lockDirectoryReady = ready;
       // A failure is not remembered: the next lock tries again.
       ready.catch(() => {
@@ -212,6 +223,23 @@ export class ProfileLockManager {
       });
     }
     return this.lockDirectoryReady;
+  }
+
+  private async prepareLockDirectory(lockDir: string): Promise<void> {
+    // Creating the lock directory creates the state directory too when it is
+    // missing. On Windows a new directory inherits its parent's access rules,
+    // so harden the state directory as well, but only when it is new: one
+    // that already existed is left as it is, and doctor reports it if unsafe.
+    if (
+      (await mkdir(this.stateDir, { recursive: true, mode: 0o700 })) !==
+      undefined
+    )
+      this.stateDirectoryCreated = true;
+    if (this.stateDirectoryCreated) {
+      await this.security.secureDirectory(this.stateDir);
+      this.stateDirectoryCreated = false;
+    }
+    await secureDirectory(lockDir, this.security);
   }
 
   private async inspect(

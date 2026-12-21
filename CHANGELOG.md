@@ -9,6 +9,9 @@
   for the helper that checks the permissions of HQ's files to stop by itself.
 - On Windows, saving or removing a hosting profile starts PowerShell fewer
   times.
+- On Windows, `novamira-hq doctor` no longer reports unsafe storage
+  permissions right after the first hosting profile is added. The folder that
+  holds HQ's state is now private to you from the moment HQ creates it.
 - Novamira setup on cPanel and WHM accounts without WP Toolkit works on
   servers older than cPanel 136. It used to stop every time with "The system
   could not find the function "rename_file" in the module "Fileman"" and leave

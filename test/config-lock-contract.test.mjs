@@ -312,3 +312,35 @@ test("a lock directory that could not be hardened, or that disappears, is harden
     await rm(stateDir, { recursive: true, force: true });
   }
 });
+
+test("a lock manager that creates the state directory hardens it too", async () => {
+  const root = await mkdtemp(join(tmpdir(), "novamira-hq-lock-"));
+  try {
+    const stateDir = join(root, "state");
+    const recorded = recordingSecurity();
+    const locks = new ProfileLockManager(stateDir, recorded.security);
+    await locks.withLock("first", async () => undefined);
+    await locks.withLock("second", async () => undefined);
+    assert.deepEqual(
+      recorded.calls
+        .filter((call) => call.kind === "directory")
+        .map((call) => call.path),
+      [stateDir, lockDirectory(stateDir)],
+    );
+
+    // A state directory that already exists is not touched again.
+    const next = recordingSecurity();
+    await new ProfileLockManager(stateDir, next.security).withLock(
+      "first",
+      async () => undefined,
+    );
+    assert.deepEqual(
+      next.calls
+        .filter((call) => call.kind === "directory")
+        .map((call) => call.path),
+      [lockDirectory(stateDir)],
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
