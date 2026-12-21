@@ -55,20 +55,20 @@
     {
       "id": "novamira-cli",
       "name": "@novamira/cli",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "license": "AGPL-3.0-or-later",
       "scope": "npm runtime",
-      "source": "https://github.com/use-novamira/novamira-cli/tree/v1.4.0",
+      "source": "https://github.com/use-novamira/novamira-cli/tree/v1.5.0",
       "licenseFiles": [],
-      "notes": "Copyright (c) 2026 Ovation S.r.l. Included in npm and desktop, with guide data. The complete AGPL license appears above as HQ's LICENSE. Matching source is the public v1.4.0 tag. Its sole runtime dependency, commander, is inventoried separately."
+      "notes": "Copyright (c) 2026 Ovation S.r.l. Included in npm and desktop, with guide data. The complete AGPL license appears above as HQ's LICENSE. Matching source is the public v1.5.0 tag. Its sole runtime dependency, commander, is inventoried separately."
     },
     {
       "id": "commander",
       "name": "commander",
-      "version": "14.0.3",
+      "version": "15.1.0",
       "license": "MIT",
       "scope": "npm runtime",
-      "source": "https://github.com/tj/commander.js/tree/v14.0.3",
+      "source": "https://github.com/tj/commander.js/tree/v15.1.0",
       "licenseFiles": ["licenses/commander.txt"]
     },
     {

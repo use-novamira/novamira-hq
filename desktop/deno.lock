@@ -9,9 +9,9 @@
     "jsr:@std/path@1": "1.1.6",
     "jsr:@std/path@^1.1.5": "1.1.6",
     "jsr:@webview/webview@0.9.0": "0.9.0",
-    "npm:@novamira/cli@1.4.0": "1.4.0",
+    "npm:@novamira/cli@1.5.0": "1.5.0",
     "npm:@starfederation/datastar-sdk@1": "1.0.0",
-    "npm:commander@14": "14.0.3",
+    "npm:commander@15": "15.1.0",
     "npm:skills@1.5.18": "1.5.18"
   },
   "jsr": {
@@ -54,8 +54,8 @@
     }
   },
   "npm": {
-    "@novamira/cli@1.4.0": {
-      "integrity": "sha512-9ylewu7QPtbBYCoRdoMrweUlarzGgkMskBOgpwPEVfGMeJ6//yNxBKHoMJegbxAf8aoqcMqEL/G1KL68MBa34Q==",
+    "@novamira/cli@1.5.0": {
+      "integrity": "sha512-e26syfuoXdQrHBqqgeyxBZ4b8iLVEKTImm0Exo6H6Shd04ijo3RCS/cnnHeDQpITw9BH1NU8rvxz5lyGmZOTuQ==",
       "dependencies": [
         "commander"
       ],
@@ -64,8 +64,8 @@
     "@starfederation/datastar-sdk@1.0.0": {
       "integrity": "sha512-VT1co9LeRLJ3wynffvkxXLJaCh4PHt1YUhH3zCQYhjTuaeWjozNjQQrg+BUbkDMO58mSgeQp9pgOXRWciy0y6g=="
     },
-    "commander@14.0.3": {
-      "integrity": "sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw=="
+    "commander@15.1.0": {
+      "integrity": "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="
     },
     "skills@1.5.18": {
       "integrity": "sha512-WwQuqIhmS2nrn1H3HAbE2tGe7e2npc1cwMcucMKqmkBdqzm7nxzcZBTqXiHjUKhpalQLE/nNPtEdcx3QYX4TTw==",
@@ -82,9 +82,9 @@
   "workspace": {
     "dependencies": [
       "jsr:@webview/webview@0.9.0",
-      "npm:@novamira/cli@1.4.0",
+      "npm:@novamira/cli@1.5.0",
       "npm:@starfederation/datastar-sdk@1",
-      "npm:commander@14",
+      "npm:commander@15",
       "npm:skills@1.5.18"
     ]
   }

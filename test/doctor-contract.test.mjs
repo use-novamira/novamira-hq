@@ -316,24 +316,31 @@ test("3b: update.available warns, never fails, when the registry is unreachable"
 /* 4-8: the individual checks                                                 */
 /* -------------------------------------------------------------------------- */
 
-test("4: runtime.node fails below 22 and passes on 22", async () => {
-  const old = await fixture({ nodeVersion: "20.11.0" });
-  const oldReport = await runDoctor(old.dependencies, {
-    offline: true,
-    fix: false,
-  });
-  assert.equal(checkOf(oldReport, "runtime.node").status, "fail");
-  assert.equal(oldReport.status, "fail");
+test("4: runtime.node fails below 22.12 and passes from 22.12", async () => {
+  for (const nodeVersion of ["20.11.0", "22.0.0", "22.11.0"]) {
+    const old = await fixture({ nodeVersion });
+    const oldReport = await runDoctor(old.dependencies, {
+      offline: true,
+      fix: false,
+    });
+    const failed = checkOf(oldReport, "runtime.node");
+    assert.equal(failed.status, "fail", nodeVersion);
+    assert.equal(failed.summary, "Node.js 22.12 or newer is required.");
+    assert.equal(oldReport.status, "fail");
+  }
 
-  const current = await fixture({ nodeVersion: "22.0.0" });
-  const currentReport = await runDoctor(current.dependencies, {
-    offline: true,
-    fix: false,
-  });
-  const check = checkOf(currentReport, "runtime.node");
-  assert.equal(check.status, "pass");
-  assert.equal(check.evidence.node, "22.0.0");
-  assert.equal(check.evidence.minimumMajor, 22);
+  for (const nodeVersion of ["22.12.0", "24.1.0"]) {
+    const current = await fixture({ nodeVersion });
+    const currentReport = await runDoctor(current.dependencies, {
+      offline: true,
+      fix: false,
+    });
+    const check = checkOf(currentReport, "runtime.node");
+    assert.equal(check.status, "pass", nodeVersion);
+    assert.equal(check.evidence.node, nodeVersion);
+    assert.equal(check.evidence.minimumMajor, 22);
+    assert.equal(check.evidence.minimumVersion, "22.12.0");
+  }
 });
 
 test("5: storage.permissions fails on a group-readable config file and --fix repairs it", async () => {

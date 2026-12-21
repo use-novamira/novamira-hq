@@ -21,7 +21,7 @@ test("bundled notices include license texts, versions, source and honest desktop
   );
   for (const text of [
     "AGPL-3.0-or-later",
-    "commander — 14.0.3",
+    "commander — 15.1.0",
     "MPL-2.0",
     "DESKTOP REVIEW STATUS: MATERIALS-DOCUMENTED",
     "Corresponding Source",

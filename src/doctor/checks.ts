@@ -83,6 +83,8 @@ import type { DoctorCheck, DoctorCheckDefinition } from "./engine.js";
 
 /** The lowest Node major HQ supports; `package.json`'s `engines` in one number. */
 export const MINIMUM_NODE_MAJOR = 22;
+/** commander 15, which HQ and the bundled site CLI use, needs 22.12. */
+export const MINIMUM_NODE_VERSION = "22.12.0";
 
 /** Every check id, in report order. Frozen: these are contract, not labels. */
 export const DOCTOR_CHECK_IDS = [
@@ -226,12 +228,25 @@ function runtimeCheck(
   platform: NodeJS.Platform,
   arch: string,
 ): CheckResult {
-  const evidence = { node, platform, arch, minimumMajor: MINIMUM_NODE_MAJOR };
-  const major = Number(node.split(".")[0]);
-  if (!Number.isSafeInteger(major) || major < MINIMUM_NODE_MAJOR) {
+  const evidence = {
+    node,
+    platform,
+    arch,
+    minimumMajor: MINIMUM_NODE_MAJOR,
+    minimumVersion: MINIMUM_NODE_VERSION,
+  };
+  const [major = NaN, minor = NaN] = node.split(".").map(Number);
+  const [minimumMinor = 0] = MINIMUM_NODE_VERSION.split(".")
+    .slice(1)
+    .map(Number);
+  if (
+    !Number.isSafeInteger(major) ||
+    major < MINIMUM_NODE_MAJOR ||
+    (major === MINIMUM_NODE_MAJOR && !(minor >= minimumMinor))
+  ) {
     return {
       status: "fail",
-      summary: `Node.js ${String(MINIMUM_NODE_MAJOR)} or newer is required.`,
+      summary: "Node.js 22.12 or newer is required.",
       evidence,
     };
   }

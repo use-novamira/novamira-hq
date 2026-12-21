@@ -18,7 +18,7 @@
     "novamira-hq": "dist/index.js"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "files": [
     "dist",
@@ -47,9 +47,9 @@
     "keychain:build": "node scripts/macos-keychain-build.mjs"
   },
   "dependencies": {
-    "@novamira/cli": "1.4.0",
+    "@novamira/cli": "1.5.0",
     "@starfederation/datastar-sdk": "^1.0.0",
-    "commander": "^14.0.0"
+    "commander": "^15.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

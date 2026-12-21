@@ -4,9 +4,9 @@
     "": {
       "name": "@novamira/hq",
       "dependencies": {
-        "@novamira/cli": "1.4.0",
+        "@novamira/cli": "1.5.0",
         "@starfederation/datastar-sdk": "^1.0.0",
-        "commander": "^14.0.0",
+        "commander": "^15.0.0",
       },
       "devDependencies": {
         "@eslint/js": "^9.0.0",
@@ -49,7 +49,7 @@
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 
-    "@novamira/cli": ["@novamira/cli@1.4.0", "", { "dependencies": { "commander": "^14.0.0" }, "bin": { "novamira": "dist/index.js" } }, "sha512-9ylewu7QPtbBYCoRdoMrweUlarzGgkMskBOgpwPEVfGMeJ6//yNxBKHoMJegbxAf8aoqcMqEL/G1KL68MBa34Q=="],
+    "@novamira/cli": ["@novamira/cli@1.5.0", "", { "dependencies": { "commander": "^15.0.0" }, "bin": { "novamira": "dist/index.js" } }, "sha512-e26syfuoXdQrHBqqgeyxBZ4b8iLVEKTImm0Exo6H6Shd04ijo3RCS/cnnHeDQpITw9BH1NU8rvxz5lyGmZOTuQ=="],
 
     "@starfederation/datastar-sdk": ["@starfederation/datastar-sdk@1.0.0", "", {}, "sha512-VT1co9LeRLJ3wynffvkxXLJaCh4PHt1YUhH3zCQYhjTuaeWjozNjQQrg+BUbkDMO58mSgeQp9pgOXRWciy0y6g=="],
 
@@ -101,7 +101,7 @@
 
     "color-name": ["color-name@1.1.4", "", {}, "sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA=="],
 
-    "commander": ["commander@14.0.3", "", {}, "sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw=="],
+    "commander": ["commander@15.1.0", "", {}, "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="],
 
     "concat-map": ["concat-map@0.0.1", "", {}, "sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg=="],
 

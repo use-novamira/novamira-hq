@@ -123,7 +123,7 @@ Read more in the [Novamira HQ documentation](https://novamira.ai/docs/hq).
 
 ## Development
 
-Novamira HQ requires Node.js 22+ and uses Bun for development:
+Novamira HQ requires Node.js 22.12+ and uses Bun for development:
 
 ```sh
 bun install

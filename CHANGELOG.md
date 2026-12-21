@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Novamira HQ now includes Novamira CLI 1.5.0, whose commands are faster on
+  Windows.
+- Installed from npm or built from source, Novamira HQ now requires Node.js
+  22.12 or newer. The desktop app is not affected.
+
 ### Fixed
 
 - On Windows, a command run from the terminal now ends as soon as it has
