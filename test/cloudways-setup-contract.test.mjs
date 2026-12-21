@@ -61,7 +61,18 @@ function fixture(options = {}) {
             settings: { package_versions: { php: options.php ?? "8.3" } },
           };
         case "/wpsite/coreinfo/123/456":
-          return { success: true, data: { core_version: options.wp ?? "6.9" } };
+          // The live Cloudways shape, unless a test asks for the legacy key.
+          return options.legacyCoreKey
+            ? { success: true, data: { core_version: options.wp ?? "6.9" } }
+            : {
+                success: true,
+                data: {
+                  current_version: options.wp ?? "6.9",
+                  latest_version: "7.2",
+                  update_available: true,
+                  auto_update_enabled: false,
+                },
+              };
         case "/plugins/123/456":
           return options.inventory ?? plugin();
         default:
@@ -114,6 +125,21 @@ for (const active of [true, false])
   });
 
 for (const options of [
+  { wp: "7.2" },
+  { wp: "7.1.3" },
+  { wp: "6.9", legacyCoreKey: true },
+])
+  test(`Cloudways accepts a current WordPress version: ${JSON.stringify(options)}`, async () => {
+    const { http, calls } = fixture(options);
+    await setupCloudwaysNovamira(http, "123:456");
+    assert.equal(
+      calls.some((call) => call.path === "/plugins/upload"),
+      true,
+    );
+  });
+
+for (const options of [
+  { wp: "6.8", legacyCoreKey: true },
   { php: "7.4" },
   { php: "unknown" },
   { wp: "6.8" },

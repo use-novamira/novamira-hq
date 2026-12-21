@@ -136,7 +136,13 @@ export async function setupCloudwaysNovamira(
   );
   const php = asRecord(asRecord(settings?.settings)?.package_versions)?.php;
   const core = asRecord(await get(`/wpsite/coreinfo/${serverId}/${appId}`));
-  const wp = asRecord(core?.data)?.core_version;
+  // Cloudways answers with `data.current_version`; `core_version` is kept as a
+  // fallback for any response shape that still carries it.
+  const coreData = asRecord(core?.data);
+  const wp =
+    typeof coreData?.current_version === "string"
+      ? coreData.current_version
+      : coreData?.core_version;
   if (
     typeof php !== "string" ||
     !/^\d+\.\d+(?:\.\d+)?$/.test(php) ||
