@@ -18,11 +18,22 @@ function fixture(options = {}) {
     success: true,
     data: installed
       ? [
-          {
-            slug: "novamira",
-            version: options.version ?? "1.12.4",
-            status: active ? "active" : "inactive",
-          },
+          // The live Cloudways row shape, unless a test asks for the legacy keys.
+          options.legacyPluginKeys
+            ? {
+                slug: "novamira",
+                version: options.version ?? "1.12.4",
+                status: active ? "active" : "inactive",
+              }
+            : {
+                name: "Novamira",
+                slug: "novamira",
+                filename: "novamira/novamira.php",
+                current_version: options.version ?? "1.12.4",
+                latest_version: "2.0.4",
+                update_available: true,
+                active,
+              },
         ]
       : [],
   });
@@ -61,7 +72,18 @@ function fixture(options = {}) {
             settings: { package_versions: { php: options.php ?? "8.3" } },
           };
         case "/wpsite/coreinfo/123/456":
-          return { success: true, data: { core_version: options.wp ?? "6.9" } };
+          // The live Cloudways shape, unless a test asks for the legacy key.
+          return options.legacyCoreKey
+            ? { success: true, data: { core_version: options.wp ?? "6.9" } }
+            : {
+                success: true,
+                data: {
+                  current_version: options.wp ?? "6.9",
+                  latest_version: "7.2",
+                  update_available: true,
+                  auto_update_enabled: false,
+                },
+              };
         case "/plugins/123/456":
           return options.inventory ?? plugin();
         default:
@@ -113,7 +135,56 @@ for (const active of [true, false])
     );
   });
 
+test("Cloudways plugin inventory accepts the live and the legacy row shape", () => {
+  assert.deepEqual(
+    cloudwaysPlugins({
+      success: true,
+      data: [
+        { slug: "novamira", current_version: "2.0.4", active: true },
+        { slug: "breeze", current_version: "2.6.8", active: false },
+        { slug: "legacy", version: "1.0.0", status: "inactive" },
+      ],
+    }),
+    [
+      { name: "novamira", version: "2.0.4", status: "active" },
+      { name: "breeze", version: "2.6.8", status: "inactive" },
+      { name: "legacy", version: "1.0.0", status: "inactive" },
+    ],
+  );
+  assert.throws(() =>
+    cloudwaysPlugins({ success: true, data: [{ slug: "novamira" }] }),
+  );
+});
+
+test("Cloudways setup leaves an active Novamira from a legacy inventory untouched", async () => {
+  const { http, calls } = fixture({
+    installed: true,
+    active: true,
+    legacyPluginKeys: true,
+  });
+  await setupCloudwaysNovamira(http, "123:456");
+  assert.equal(
+    calls.some((call) => call.method === "POST"),
+    false,
+  );
+});
+
 for (const options of [
+  { wp: "7.2" },
+  { wp: "7.1.3" },
+  { wp: "6.9", legacyCoreKey: true },
+])
+  test(`Cloudways accepts a current WordPress version: ${JSON.stringify(options)}`, async () => {
+    const { http, calls } = fixture(options);
+    await setupCloudwaysNovamira(http, "123:456");
+    assert.equal(
+      calls.some((call) => call.path === "/plugins/upload"),
+      true,
+    );
+  });
+
+for (const options of [
+  { wp: "6.8", legacyCoreKey: true },
   { php: "7.4" },
   { php: "unknown" },
   { wp: "6.8" },
